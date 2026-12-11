@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gnodome: contracts that breed</title>
+    <meta name="description" content="Every gnome is its own smart contract on Gno.land. They fight, the winners breed, and their children are deployed as new contracts." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <canvas id="crawler" aria-hidden="true"></canvas>
+
+    <header class="nav-wrap">
+      <nav class="nav glass" aria-label="Main">
+        <a class="brand" href="#top" aria-label="Gnodome home">
+          <img src="/favicon.svg" alt="" width="28" height="28" />
+          <span>Gnodome</span>
+        </a>
+        <div class="nav-links">
+          <a href="#dome">Dome</a>
+          <a href="#pool">Gnomes</a>
+          <a href="#lineage">Family tree</a>
+          <a href="#rules">Rulebook</a>
+        </div>
+        <button id="connect" class="btn btn-dark" type="button">Connect Adena</button>
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <h1>Contracts that breed.</h1>
+        <p class="lede">
+          Every gnome here is its own smart contract on Gno.land. They fight for rating, the winners breed,
+          and each child is deployed as a brand new contract. The rules sit in a package nobody can change.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-dark" href="#pool">Pick two parents</a>
+          <a class="btn btn-ghost" href="#rules">Read the rulebook</a>
+        </div>
+      </section>
+
+      <section id="dome" class="dome-section" aria-label="The dome">
+        <div class="dome glass">
+          <div class="dome-bar">
+            <div id="mode" class="mode"></div>
+            <div id="ticker" class="ticker" aria-live="polite"></div>
+          </div>
+          <div class="dome-stage">
+            <canvas id="dome-canvas" aria-label="Gnomes walking in the dome. Click one to inspect it."></canvas>
+            <div id="inspector" class="inspector glass" hidden></div>
+            <div id="fight" class="fight glass" hidden></div>
+          </div>
+          <div class="chip chip-a glass"><b id="stat-alive">0</b><span>gnomes alive</span></div>
+          <div class="chip chip-b glass"><b id="stat-gen">1</b><span>generations</span></div>
+          <div class="chip chip-c glass"><b id="stat-clash">0</b><span>fights</span></div>
+        </div>
+      </section>
+
+      <section id="pool" class="section">
+        <div class="section-head">
+          <h2>The gnomes</h2>
+          <p>Ranked by rating. A gnome needs one win before it can breed. Pick two parents, or send one of yours to fight.</p>
+        </div>
+        <div class="pool-tools">
+          <div class="seg" role="tablist" aria-label="Filter gnomes">
+            <button class="on" data-filter="all" role="tab" aria-selected="true">All</button>
+            <button data-filter="mine" role="tab" aria-selected="false">Mine</button>
+            <button data-filter="eggs" role="tab" aria-selected="false">Eggs</button>
+          </div>
+        </div>
+        <div id="pool-grid" class="pool-grid"></div>
+      </section>
+
+      <section id="lineage" class="section">
+        <div class="section-head">
+          <h2>Family tree</h2>
+          <p>Each row is a generation. Lines run from parents to children. Mutations glow.</p>
+        </div>
+        <div class="tree glass"><svg id="tree" role="img" aria-label="Family tree of every gnome"></svg></div>
+      </section>
+
+      <section id="rules" class="section">
+        <div class="section-head">
+          <h2>The rulebook</h2>
+          <p>
+            These rules live in <code id="genes-path">p/genes</code>, a pure package. Once it is on chain nobody can edit it,
+            including me. Every gnome, every breeder and the arena itself are bound by the same code.
+          </p>
+        </div>
+        <div class="rules-grid">
+          <article class="rule glass">
+            <h3>Eight genes</h3>
+            <dl id="gene-list" class="gene-list"></dl>
+          </article>
+          <article class="rule glass">
+            <h3>Breeding</h3>
+            <p>Each gene comes from parent A (3 in 8), parent B (3 in 8) or a blend of both (2 in 8).</p>
+            <p>Then it may mutate: a 1 in 6 chance of drifting by up to 28, and a 1 in 48 chance of jumping to a brand new value.</p>
+            <p>The stud fee, 0.1 GNOT, goes straight to the two parents' owners.</p>
+          </article>
+          <article class="rule glass">
+            <h3>Fighting</h3>
+            <p>Five rounds, first to three. Each round both gnomes secretly bid energy, the higher bid takes the round, and both bids are spent.</p>
+            <p>Big gnomes carry more energy but recharge slowly. Small ones keep coming back. A tie goes to the gnome with more legs.</p>
+            <p>Every fight is replayable: same genomes and seed, same result, on chain or in this page.</p>
+          </article>
+          <article class="rule glass">
+            <h3>Hatching</h3>
+            <p>A realm cannot deploy code on Gno.land, so the arena issues a birth ticket for one exact path under the breeder's address.</p>
+            <p>The breeder deploys the child there. Its first act is to claim the ticket, and the arena only accepts that exact path.</p>
+            <p>The arena never trusts a child about its genes. It keeps its own copy and decides every fight with it.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <aside id="breed" class="breed glass" hidden aria-label="Breed two gnomes"></aside>
+
+    <footer class="foot">
+      <span>Gnodome, built by Favour for the Gnome Tavern hackathon on Gno.land.</span>
+      <span class="foot-links">
+        <a id="link-arena" href="#" target="_blank" rel="noopener">Arena on gnoweb</a>
+        <a href="https://github.com/nedsoft057/Gnodome" target="_blank" rel="noopener">Source</a>
+      </span>
+    </footer>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
