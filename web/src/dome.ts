@@ -1,6 +1,6 @@
 // The dome: a glass terrarium where every hatched gnome walks as a spider.
 // It also replays fights round by round and hatches eggs.
-import { Spider } from "./spider";
+import { Spider, coreHue, coreSat } from "./spider";
 import { parseHex, clash as replay, energy, type Result } from "./genes";
 import type { GnomeView } from "./chain";
 
@@ -60,7 +60,7 @@ export class Dome {
   }
 
   sync(gnomes: GnomeView[]) {
-    const scale = this.w < 600 ? 0.56 : 0.92;
+    const scale = this.w < 600 ? 0.58 : this.w < 1000 ? 0.78 : 0.95;
     const seen = new Set<number>();
     for (const g of gnomes) {
       seen.add(g.id);
@@ -76,7 +76,7 @@ export class Dome {
       } else if (!this.eggs.has(g.id)) {
         const f = this.floor();
         const n = this.eggs.size;
-        this.eggs.set(g.id, { id: g.id, x: f.cx - f.rx * 0.62 + n * 26, y: f.cy + f.ry * 0.58, hue: g.hue, wobble: Math.random() * 10 });
+        this.eggs.set(g.id, { id: g.id, x: f.cx - f.rx * 0.5 + n * 34, y: f.cy + f.ry * 0.62, hue: coreHue(parseHex(g.genome)), wobble: Math.random() * 10 });
       }
     }
     for (const id of [...this.spiders.keys()]) if (!seen.has(id)) this.spiders.delete(id);
@@ -86,7 +86,7 @@ export class Dome {
     const sp = new Spider(g.id, parseHex(g.genome), x, y, scale);
     if (hatched) {
       sp.alpha = 0;
-      this.floats.push({ x, y: y - 56, text: `${g.name} hatched`, color: "#4f5be8", t: 2.4 });
+      this.floats.push({ x, y: y - 56, text: `${g.name} hatched`, color: "#ff9f2e", t: 2.4 });
     }
     this.spiders.set(g.id, sp);
   }
@@ -104,10 +104,10 @@ export class Dome {
     if (!sa || !sb || this.fighting) return res;
     this.fighting = { a: sa, b: sb };
     const f = this.floor();
-    const gap = Math.min(110, this.w * 0.12);
+    const gap = Math.min(150, this.w * 0.14);
     sa.target = { x: f.cx - gap, y: f.cy };
     sb.target = { x: f.cx + gap, y: f.cy };
-    for (const sp of this.spiders.values()) if (sp !== sa && sp !== sb) sp.alpha = 0.28;
+    for (const sp of this.spiders.values()) if (sp !== sa && sp !== sb) sp.alpha = 0.22;
     await wait(this.reduced ? 200 : 1700);
     sa.pose = sb.pose = "crouch";
     sa.heading = 0;
@@ -121,13 +121,13 @@ export class Dome {
       onRound(i, res);
       sa.lunge = 6 + rd.bidA * 0.9;
       sb.lunge = 6 + rd.bidB * 0.9;
-      this.floats.push({ x: sa.x, y: sa.y - 46, text: String(rd.bidA), color: rd.winner === 1 ? "#1f9d74" : "#626b8c", t: 1.2 });
-      this.floats.push({ x: sb.x, y: sb.y - 46, text: String(rd.bidB), color: rd.winner === 2 ? "#1f9d74" : "#626b8c", t: 1.2 });
+      this.floats.push({ x: sa.x, y: sa.y - 70, text: String(rd.bidA), color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2 });
+      this.floats.push({ x: sb.x, y: sb.y - 70, text: String(rd.bidB), color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2 });
       await wait(this.reduced ? 300 : 650);
       const loser = rd.winner === 1 ? sb : rd.winner === 2 ? sa : null;
       if (loser) {
         loser.x += (loser === sa ? -1 : 1) * 10;
-        if (rd.byLegs) this.floats.push({ x: (sa.x + sb.x) / 2, y: sa.y + 44, text: "tie, more legs wins", color: "#4f5be8", t: 1.4 });
+        if (rd.byLegs) this.floats.push({ x: (sa.x + sb.x) / 2, y: sa.y + 90, text: "tie, more legs wins", color: "#f4f2ee", t: 1.4 });
       }
       this.rings = { a: rd.energyA, b: rd.energyB, maxA, maxB };
       await wait(this.reduced ? 300 : 800);
@@ -181,7 +181,7 @@ export class Dome {
         for (const o of list) {
           if (o === sp) continue;
           const dx = sp.x - o.x, dy = sp.y - o.y, dd = Math.hypot(dx, dy);
-          const room = 78 * sp.scale;
+          const room = 120 * sp.scale;
           if (dd < room && dd > 0) { sp.x += (dx / dd) * (room - dd) * dt * 2; sp.y += (dy / dd) * (room - dd) * dt * 2; }
         }
       }
@@ -197,31 +197,26 @@ export class Dome {
 
   private drawFloor() {
     const ctx = this.ctx, f = this.floor();
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(f.cx, f.cy, f.rx, f.ry, 0, 0, Math.PI * 2);
-    const g = ctx.createRadialGradient(f.cx, f.cy - f.ry * 0.3, 10, f.cx, f.cy, f.rx);
-    g.addColorStop(0, "rgba(255,255,255,0.95)");
-    g.addColorStop(1, "rgba(214,222,245,0.55)");
+    // a single overhead light pooling on a dark floor
+    const g = ctx.createRadialGradient(f.cx, f.cy - f.ry * 0.15, 0, f.cx, f.cy, f.rx * 1.05);
+    g.addColorStop(0, "rgba(255,255,255,0.07)");
+    g.addColorStop(0.6, "rgba(255,255,255,0.025)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g;
-    ctx.fill();
-    ctx.clip();
-    // a fine 4px-feel dot grid, spaced for legibility
-    ctx.fillStyle = "rgba(79, 91, 232, 0.12)";
-    for (let x = f.cx - f.rx; x < f.cx + f.rx; x += 16) {
-      for (let y = f.cy - f.ry; y < f.cy + f.ry; y += 16) ctx.fillRect(x, y, 1.4, 1.4);
-    }
-    ctx.restore();
-    ctx.strokeStyle = "rgba(255,255,255,0.95)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(f.cx, f.cy, f.rx, f.ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(79, 91, 232, 0.16)";
+    ctx.fillRect(0, 0, this.w, this.h);
+    // the dome's rim, a fine machined ring
+    ctx.save();
+    ctx.strokeStyle = "rgba(244,242,238,0.09)";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.ellipse(f.cx, f.cy, f.rx + 6, f.ry + 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(f.cx, f.cy, f.rx, f.ry, 0, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.setLineDash([2, 10]);
+    ctx.strokeStyle = "rgba(244,242,238,0.12)";
+    ctx.beginPath();
+    ctx.ellipse(f.cx, f.cy, f.rx * 0.55, f.ry * 0.55, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawEgg(e: Egg, t: number) {
@@ -230,13 +225,18 @@ export class Dome {
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(wob);
-    ctx.fillStyle = "rgba(40,52,110,0.1)";
-    ctx.beginPath(); ctx.ellipse(3, 12, 11, 5, 0, 0, Math.PI * 2); ctx.fill();
-    const g = ctx.createRadialGradient(-4, -6, 1, 0, 0, 16);
-    g.addColorStop(0, "#fff");
-    g.addColorStop(1, `hsl(${e.hue} 60% 80%)`);
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 30);
+    halo.addColorStop(0, `hsla(${e.hue}, ${coreSat(e.hue)}%, 58%, ${0.25 + Math.sin(t * 0.004 + e.wobble) * 0.1})`);
+    halo.addColorStop(1, `hsla(${e.hue}, ${coreSat(e.hue)}%, 58%, 0)`);
+    ctx.fillStyle = halo;
+    ctx.fillRect(-30, -30, 60, 60);
+    const g = ctx.createRadialGradient(-3, -5, 1, 0, 0, 14);
+    g.addColorStop(0, "#5a5f68");
+    g.addColorStop(1, "#111215");
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.ellipse(0, 0, 10, 13, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `hsla(${e.hue}, ${coreSat(e.hue)}%, 64%, 0.9)`;
+    ctx.beginPath(); ctx.ellipse(0, 1, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
@@ -246,11 +246,14 @@ export class Dome {
       ctx.save();
       ctx.lineWidth = 4;
       ctx.lineCap = "round";
-      ctx.strokeStyle = "rgba(214,222,245,0.9)";
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, 50 * sp.scale, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = "#4f5be8";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(244,242,238,0.1)";
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 78 * sp.scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `hsl(${sp.hue}, ${coreSat(sp.hue)}%, 62%)`;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 12;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 50 * sp.scale, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(0, val)) / max);
+      ctx.arc(sp.x, sp.y, 78 * sp.scale, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(0, val)) / max);
       ctx.stroke();
       ctx.restore();
     }
@@ -262,7 +265,7 @@ export class Dome {
     for (const fl of this.floats) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, fl.t * 2);
-      ctx.font = "700 15px Manrope, sans-serif";
+      ctx.font = "600 15px Geist, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = fl.color;
       ctx.fillText(fl.text, fl.x, fl.y - (1.4 - fl.t) * 14);

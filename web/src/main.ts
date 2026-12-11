@@ -1,6 +1,6 @@
 import "./style.css";
 import { Dome } from "./dome";
-import { portrait, Spider } from "./spider";
+import { portrait, coreColor } from "./spider";
 import { GeneNames, parseHex, type Result } from "./genes";
 import { SimArena, SIM_ME } from "./sim";
 import { gnomeFiles } from "./template";
@@ -101,7 +101,8 @@ function render() {
   mode.className = `mode ${state.mode}`;
   mode.innerHTML = state.mode === "live"
     ? `<i></i>Live on ${esc(chain.CONFIG.chainId)}`
-    : `<i></i>Preview: same rules, running in your browser`;
+    : `<i></i>Preview dome, chain rules running in your browser`;
+  $("#kicker").textContent = state.mode === "live" ? `Live on Gno.land, ${chain.CONFIG.chainId}` : "Gnome Tavern build, Gno.land";
 
   const c = state.clashes[0];
   const ticker = $("#ticker");
@@ -115,7 +116,7 @@ function render() {
   }
 
   const btn = $<HTMLButtonElement>("#connect");
-  btn.textContent = state.me ? short(state.me) : state.mode === "live" ? "Connect Adena" : "Get a gnome";
+  btn.textContent = state.me ? short(state.me) : state.mode === "live" ? "Connect Adena" : "Adopt a gnome";
 
   dome.sync(state.gnomes);
   renderPool();
@@ -134,7 +135,7 @@ function geneBars(g: GnomeView) {
 /** A compact genome barcode: eight bars, body genes then mind genes. */
 function dna(g: GnomeView) {
   const genome = parseHex(g.genome);
-  return `<div class="dna" style="--h:${g.hue}" aria-label="Genes: ${GeneNames.map((n, i) => `${n} ${genome[i]}`).join(", ")}">${genome
+  return `<div class="dna" aria-label="Genes: ${GeneNames.map((n, i) => `${n} ${genome[i]}`).join(", ")}">${genome
     .map((v, i) => `<i class="${i < 3 ? "body" : ""}${g.mutated[i] ? " mut" : ""}" style="height:${12 + (v / 255) * 88}%" title="${GeneNames[i]} ${v}${g.mutated[i] ? ", mutated" : ""}"></i>`)
     .join("")}</div>`;
 }
@@ -154,20 +155,21 @@ function renderPool() {
     if (g.alive) rank++;
     let actions = "";
     if (!g.alive) {
-      actions = mine(g) ? `<button class="btn btn-iris btn-sm" data-hatch="${g.id}">Hatch it</button>` : `<span class="egg-tag">Egg</span>`;
+      actions = mine(g) ? `<button class="btn btn-amber btn-sm" data-hatch="${g.id}">Hatch it</button>` : `<span class="egg-tag">Egg, not hatched</span>`;
     } else if (state.attacker >= 0) {
       actions = state.attacker === g.id
-        ? `<button class="btn btn-ghost btn-sm" data-cancel-fight>Cancel</button>`
-        : `<button class="btn btn-iris btn-sm" data-fight-rival="${g.id}">Fight this one</button>`;
+        ? `<button class="btn btn-line btn-sm" data-cancel-fight>Cancel</button>`
+        : `<button class="btn btn-amber btn-sm" data-fight-rival="${g.id}">Fight this one</button>`;
     } else {
-      actions = (mine(g) ? `<button class="btn btn-dark btn-sm" data-fight="${g.id}">Send to fight</button>` : "") +
-        `<button class="btn btn-ghost btn-sm${picked ? " on" : ""}" data-pick="${g.id}" aria-pressed="${picked}">${picked ? "Picked" : "Pick"}</button>`;
+      actions = (mine(g) ? `<button class="btn btn-light btn-sm" data-fight="${g.id}">Fight</button>` : "") +
+        `<button class="btn btn-line btn-sm${picked ? " on" : ""}" data-pick="${g.id}" aria-pressed="${picked}">${picked ? "Parent" : "Breed"}</button>`;
     }
     const parents = g.parentA >= 0 ? `child of ${esc(byId(g.parentA).name)} and ${esc(byId(g.parentB).name)}` : "founder";
-    return `<div class="rung${picked ? " picked" : ""}${mine(g) ? " yours" : ""}" data-card="${g.id}">
-      <span class="rank">${g.alive ? rank : ""}</span>
+    return `<div class="rung${picked ? " picked" : ""}" data-card="${g.id}">
+      <span class="rank">${g.alive ? String(rank).padStart(2, "0") : ""}</span>
       <canvas data-portrait="${g.id}" title="Show in the dome"></canvas>
-      <div class="who"><b>${esc(g.name)}</b><span>${g.temper}, gen ${g.gen}, ${parents}${mine(g) ? ", yours" : ""}</span></div>
+      <div class="who"><b>${esc(g.name)}${mine(g) ? '<span class="you">yours</span>' : ""}</b><span>${g.temper}, gen ${g.gen}, ${parents}</span></div>
+      <span class="genome" title="Genome">0x${g.genome}</span>
       ${dna(g)}
       <div class="score"><b>${g.alive ? g.rating : "egg"}</b><span>${g.wins}W ${g.losses}L ${g.draws}D</span></div>
       <div class="acts">${actions}</div>
@@ -195,35 +197,53 @@ function renderTree() {
     for (const parent of [g.parentA, g.parentB]) {
       if (parent < 0) continue;
       const q = pos.get(parent)!;
-      lines += `<path d="M${q.x},${q.y} C${q.x},${(q.y + p.y) / 2} ${p.x},${(q.y + p.y) / 2} ${p.x},${p.y}" fill="none" stroke="#c3cdf0" stroke-width="1.5"/>`;
+      lines += `<path d="M${q.x},${q.y} C${q.x},${(q.y + p.y) / 2} ${p.x},${(q.y + p.y) / 2} ${p.x},${p.y}" fill="none" stroke="rgba(244,242,238,0.14)" stroke-width="1.2"/>`;
     }
     const muts = g.mutated.filter(Boolean).length;
     nodes += `<g class="node" data-node="${g.id}" style="cursor:pointer">
       ${muts ? `<circle cx="${p.x}" cy="${p.y}" r="${15 + muts * 2}" fill="url(#glow)"/>` : ""}
-      <circle cx="${p.x}" cy="${p.y}" r="12" fill="hsl(${g.hue} 70% 74%)" stroke="#fff" stroke-width="3" ${g.alive ? "" : 'stroke-dasharray="3 3" opacity="0.6"'}/>
-      <text x="${p.x}" y="${p.y + 30}" text-anchor="middle" font-size="12" font-weight="600" fill="#1a2240">${esc(g.name)}</text>
-      <text x="${p.x}" y="${p.y + 45}" text-anchor="middle" font-size="11" fill="#626b8c">${g.alive ? g.rating : "egg"}</text>
+      <circle cx="${p.x}" cy="${p.y}" r="9" fill="#141416" stroke="rgba(244,242,238,0.25)" stroke-width="1" ${g.alive ? "" : 'stroke-dasharray="2 3"'}/>
+      <circle cx="${p.x}" cy="${p.y}" r="3.5" fill="${coreColor(parseHex(g.genome))}"/>
+      <text x="${p.x}" y="${p.y + 28}" text-anchor="middle" font-size="12" font-weight="500" fill="#f4f2ee">${esc(g.name)}</text>
+      <text x="${p.x}" y="${p.y + 43}" text-anchor="middle" font-size="11" fill="rgba(244,242,238,0.4)" font-family="Geist Mono, monospace">${g.alive ? g.rating : "egg"}</text>
     </g>`;
   }
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("width", String(width));
   svg.setAttribute("height", String(height));
-  svg.innerHTML = `<defs><radialGradient id="glow"><stop offset="0.5" stop-color="#f0a43a" stop-opacity="0.45"/><stop offset="1" stop-color="#e04f8a" stop-opacity="0"/></radialGradient></defs>` +
-    [...gens.keys()].sort((a, b) => a - b).map((gen, row) => `<text x="8" y="${44 + row * rowH}" font-size="12" fill="#8a92b0">Gen ${gen}</text>`).join("") + lines + nodes;
+  svg.innerHTML = `<defs><radialGradient id="glow"><stop offset="0.3" stop-color="#ff9f2e" stop-opacity="0.5"/><stop offset="1" stop-color="#ff9f2e" stop-opacity="0"/></radialGradient></defs>` +
+    [...gens.keys()].sort((a, b) => a - b).map((gen, row) => `<text x="8" y="${44 + row * rowH}" font-size="11" fill="rgba(244,242,238,0.35)" font-family="Geist Mono, monospace">Gen ${gen}</text>`).join("") + lines + nodes;
 }
 
 function renderRules() {
-  const about: Record<string, string> = {
-    hue: "Shell colour.",
-    legs: "4 to 8 legs. More legs win tied bids.",
-    size: "Bigger tank, slower recharge.",
-    aggro: "How much energy it throws into each round.",
-    guard: "How much it holds back when ahead.",
-    mimic: "How much it copies the rival's last bid.",
-    chaos: "How unpredictable its bids are.",
-    grit: "How hard it pushes when behind.",
-  };
-  $("#gene-list").innerHTML = GeneNames.map((n) => `<dt>${n}</dt><dd>${about[n]}</dd>`).join("");
+  const k = (t: string) => `<span class="k">${t}</span>`, n = (t: string | number) => `<span class="n">${t}</span>`;
+  const c = (t: string) => `<span class="c">// ${t}</span>`, id = (t: string) => `<span class="id">${t}</span>`;
+  $("#code").innerHTML = [
+    `${k("package")} ${id("genes")}`,
+    ``,
+    `${c("A genome is 8 bytes. 3 shape the body, 5 shape the mind.")}`,
+    `${k("const")} (`,
+    `  ${id("HUE")}   ${c("core colour")}`,
+    `  ${id("LEGS")}  ${c("4 to 8 legs, ties go to more legs")}`,
+    `  ${id("SIZE")}  ${c("bigger tank, slower recharge")}`,
+    `  ${id("AGGRO")} ${c("energy thrown into each round")}`,
+    `  ${id("GUARD")} ${c("holds back when ahead")}`,
+    `  ${id("MIMIC")} ${c("copies the rival's last bid")}`,
+    `  ${id("CHAOS")} ${c("how unpredictable it bids")}`,
+    `  ${id("GRIT")}  ${c("pushes harder when behind")}`,
+    `)`,
+    ``,
+    `${k("const")} (`,
+    `  ${id("MutateOdds")} = ${n(6)}   ${c("1 in 6 genes drift")}`,
+    `  ${id("LeapOdds")}   = ${n(48)}  ${c("1 in 48 jump to anything")}`,
+    `  ${id("DriftMax")}   = ${n(28)}`,
+    `  ${id("Rounds")}     = ${n(5)}`,
+    `  ${id("ToWin")}      = ${n(3)}`,
+    `)`,
+    ``,
+    `${k("func")} ${id("Breed")}(a, b ${id("Genome")}, seed ${k("string")}) ${id("Birth")}`,
+    `${k("func")} ${id("Clash")}(a, b ${id("Genome")}, seed ${k("string")}) ${id("Result")}`,
+  ].join("\n");
 }
 
 // ------------------------------------------------------------------ inspector
@@ -235,13 +255,13 @@ function showInspector(id: number) {
   const g = byId(id);
   const parents = g.parentA >= 0 ? `Child of ${esc(byId(g.parentA).name)} and ${esc(byId(g.parentB).name)}` : "Founder";
   box.innerHTML = `
-    <h3>${esc(g.name)}</h3>
+    <h3><span class="core-dot" style="background:${coreColor(parseHex(g.genome))};box-shadow:0 0 12px ${coreColor(parseHex(g.genome))}"></span>${esc(g.name)}</h3>
     <div class="sub">${g.temper}, gen ${g.gen}, rating ${g.rating}. ${parents}. Owner ${short(g.owner)}.</div>
     ${geneBars(g)}
     <div class="row">
-      <button class="btn btn-ghost btn-sm" data-pick="${g.id}">${state.picks.includes(g.id) ? "Picked" : "Pick as parent"}</button>
-      ${mine(g) && g.alive ? `<button class="btn btn-dark btn-sm" data-fight="${g.id}">Send to fight</button>` : ""}
-      ${state.mode === "live" ? `<a class="btn btn-ghost btn-sm" href="${chain.gnowebLink(g.path)}" target="_blank" rel="noopener">Open realm</a>` : ""}
+      <button class="btn btn-line btn-sm" data-pick="${g.id}">${state.picks.includes(g.id) ? "Picked" : "Pick as parent"}</button>
+      ${mine(g) && g.alive ? `<button class="btn btn-light btn-sm" data-fight="${g.id}">Send to fight</button>` : ""}
+      ${state.mode === "live" ? `<a class="btn btn-line btn-sm" href="${chain.gnowebLink(g.path)}" target="_blank" rel="noopener">Open realm</a>` : ""}
     </div>`;
   box.hidden = false;
 }
@@ -365,12 +385,12 @@ function renderBreed() {
     }).join("")}</ol>
     ${problems.length ? `<p class="sub">${problems.map(esc).join(". ")}.</p>` : ""}
     <div class="row">${breedStep === "idle"
-      ? `<button class="btn btn-iris" data-breed ${!a || !b || problems.length || state.busy ? "disabled" : ""}>Breed for ${gnot(fee)}</button>`
+      ? `<button class="btn btn-amber" data-breed ${!a || !b || problems.length || state.busy ? "disabled" : ""}>Breed for ${gnot(fee)}</button>`
       : breedStep === "deploy"
-        ? `<button class="btn btn-iris" data-hatch="${pendingChild}" ${state.busy ? "disabled" : ""}>Deploy and hatch</button>`
+        ? `<button class="btn btn-amber" data-hatch="${pendingChild}" ${state.busy ? "disabled" : ""}>Deploy and hatch</button>`
         : breedStep === "hatched"
-          ? `<button class="btn btn-ghost" data-close-breed>Done</button>`
-          : `<button class="btn btn-iris" disabled>Waiting for the chain</button>`}</div>`;
+          ? `<button class="btn btn-line" data-close-breed>Done</button>`
+          : `<button class="btn btn-amber" disabled>Waiting for the chain</button>`}</div>`;
   box.querySelectorAll<HTMLCanvasElement>("canvas[data-slot]").forEach((cv) => portrait(cv, parseHex(byId(+cv.dataset.slot!).genome)));
 }
 
@@ -473,50 +493,7 @@ document.addEventListener("click", async (e) => {
 
 $("#connect").addEventListener("click", () => ensureMe());
 
-// ------------------------------------------------------------------ the crawler
-
-/** One spider crawls in over the page and drops into the dome. Plays once. */
-function crawlIn() {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const cv = $<HTMLCanvasElement>("#crawler");
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  cv.width = innerWidth * dpr;
-  cv.height = innerHeight * dpr;
-  const ctx = cv.getContext("2d")!;
-  ctx.scale(dpr, dpr);
-  const first = state.gnomes.find((g) => g.alive);
-  if (!first) return;
-  const sp = new Spider(-1, parseHex(first.genome), innerWidth + 60, 120, innerWidth < 700 ? 0.8 : 1.15);
-  sp.heading = Math.PI * 0.85;
-  sp.baseSpeed = 150;
-  const h1 = document.querySelector("h1")!.getBoundingClientRect();
-  const domeBox = $("#dome-canvas").getBoundingClientRect();
-  const path = [
-    { x: h1.right - 40, y: h1.top + 10 },
-    { x: h1.left + h1.width * 0.45, y: h1.bottom - 8 },
-    { x: domeBox.left + domeBox.width / 2, y: Math.min(innerHeight - 40, domeBox.top + 40) },
-  ];
-  let i = 0, last = performance.now(), fade = 1;
-  const step = (t: number) => {
-    const dt = Math.min(0.05, (t - last) / 1000);
-    last = t;
-    if (i < path.length) {
-      sp.target = path[i];
-      if (Math.hypot(sp.x - path[i].x, sp.y - path[i].y) < 18) i++;
-    } else {
-      fade -= dt * 1.6;
-      sp.alpha = Math.max(0, fade);
-    }
-    sp.update(dt, t);
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    sp.draw(ctx);
-    if (fade > 0 && window.scrollY < 200) requestAnimationFrame(step);
-    else ctx.clearRect(0, 0, innerWidth, innerHeight);
-  };
-  setTimeout(() => requestAnimationFrame(step), 500);
-}
-
 // ------------------------------------------------------------------ go
 
 renderRules();
-boot().then(crawlIn).catch((e) => toast(String(e), true));
+boot().catch((e) => toast(String(e), true));

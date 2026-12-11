@@ -1,37 +1,80 @@
-// A procedural spider whose body is read straight from its genome:
-// leg count from LEGS, shell colour from HUE, body size from SIZE,
-// and gait from its temper. Legs walk with real foot planting and 2-bone IK.
-import { Genome, legs as legCount, hue as hueOf, SIZE, AGGRO, CHAOS, temper } from "./genes";
+// A gnome, drawn as the Gnodome machine: a rendered body sprite with legs that
+// actually walk (foot planting + 2-bone IK). The genome decides everything you
+// see: how many of the 8 sockets carry a leg, body size, gait, and the colour
+// of the core glowing inside the glass.
+import { Genome, legs as legCount, SIZE, AGGRO, CHAOS, temper } from "./genes";
 
 type V = { x: number; y: number };
 
 interface Leg {
   side: 1 | -1;
-  angle: number; // rest angle relative to heading
+  socket: V; // in body space, x forward
+  angle: number;
   reach: number;
   foot: V;
   from: V;
   to: V;
-  t: number; // step progress 0..1, 1 = planted
+  t: number;
   group: number;
 }
 
-export interface SpiderStyle {
-  shell: string;
-  shellDark: string;
-  shine: string;
-  leg: string;
+// ---------------------------------------------------------------- sprite
+
+const SPRITE_W = 560, SPRITE_H = 236; // body.png, head pointing +x
+const BODY_LEN = 92; // drawn length at scale 1
+const K = BODY_LEN / SPRITE_W;
+// leg sockets measured on the render, relative to the sprite centre
+const SOCKETS_X = [187, 144, 101, 58].map((x) => x * K); // front to back
+const SOCKET_Y = 78 * K;
+
+const base = new Image();
+base.src = "/img/body.png";
+const ready = new Promise<void>((r) => (base.onload = () => r()));
+const tinted = new Map<number, HTMLCanvasElement>();
+
+/** The body sprite with its core re-lit in this gnome's colour. */
+function spriteFor(h: number): HTMLCanvasElement | null {
+  if (!base.complete || !base.naturalWidth) return null;
+  const key = h;
+  let c = tinted.get(key);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = SPRITE_W;
+  c.height = SPRITE_H;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(base, 0, 0, SPRITE_W, SPRITE_H);
+  const img = ctx.getImageData(0, 0, SPRITE_W, SPRITE_H);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, ch = max - min;
+    if (ch < 0.12) continue; // graphite and glass stay neutral
+    const s = ch / (1 - Math.abs(2 * l - 1) || 1);
+    const [nr, ng, nb] = hsl(key, Math.min(1, s * 1.05) * coreSat(key) / 96, l);
+    d[i] = nr; d[i + 1] = ng; d[i + 2] = nb;
+  }
+  ctx.putImageData(img, 0, 0);
+  tinted.set(key, c);
+  return c;
 }
 
-export function styleFor(g: Genome): SpiderStyle {
-  const h = hueOf(g);
-  return {
-    shell: `hsl(${h} 70% 74%)`,
-    shellDark: `hsl(${h} 45% 52%)`,
-    shine: `hsl(${h} 90% 92%)`,
-    leg: "#27304f",
-  };
+function hsl(h: number, s: number, l: number): [number, number, number] {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0) * 255, f(8) * 255, f(4) * 255];
 }
+
+/**
+ * The hue gene picks one of six core tones. A short, warm palette keeps the
+ * dome looking like one product line instead of a bag of sweets.
+ */
+const CORES = [34, 22, 12, 44, 200, 0]; // amber, ember, red ember, gold, ice, white
+export function coreHue(g: Genome) { return CORES[Math.min(5, Math.floor((g[0] / 256) * 6))]; }
+const coreSat = (h: number) => (h === 0 ? 0 : h === 200 ? 60 : 96);
+export const coreColor = (g: Genome, a = 1) => { const h = coreHue(g); return `hsla(${h}, ${coreSat(h)}%, ${h === 0 ? 92 : 60}%, ${a})`; };
+
+// ---------------------------------------------------------------- spider
 
 export class Spider {
   id: number;
@@ -41,18 +84,18 @@ export class Spider {
   heading: number;
   speed = 0;
   scale: number;
-  style: SpiderStyle;
   legs: Leg[] = [];
   wanderPhase: number;
-  // set by the dome
   target: V | null = null;
   pose: "walk" | "crouch" | "flip" | "dance" = "walk";
   poseT = 0;
   lunge = 0;
   selected = false;
   alpha = 1;
+  glow = 1;
   baseSpeed: number;
   jitter: number;
+  hue: number;
 
   constructor(id: number, genome: Genome, x: number, y: number, scale = 1) {
     this.id = id;
@@ -61,58 +104,61 @@ export class Spider {
     this.y = y;
     this.heading = Math.random() * Math.PI * 2;
     this.wanderPhase = Math.random() * 1000;
-    this.scale = scale * (0.82 + (genome[SIZE] / 255) * 0.5);
-    this.style = styleFor(genome);
+    this.scale = scale * (0.86 + (genome[SIZE] / 255) * 0.34);
+    this.hue = coreHue(genome);
     const t = temper(genome);
-    this.baseSpeed = (t === "Brawler" ? 46 : t === "Turtle" ? 22 : t === "Wildcard" ? 40 : 32) * (0.85 + (genome[AGGRO] / 255) * 0.3);
+    this.baseSpeed = (t === "Brawler" ? 52 : t === "Turtle" ? 24 : t === "Wildcard" ? 44 : 34) * (0.85 + (genome[AGGRO] / 255) * 0.3);
     this.jitter = 0.4 + (genome[CHAOS] / 255) * 1.6;
     this.buildLegs();
   }
 
-  private buildLegs() {
+  buildLegs() {
+    this.legs = [];
     const n = legCount(this.genome);
-    const left = Math.ceil(n / 2);
-    const right = n - left;
-    const make = (count: number, side: 1 | -1) => {
-      for (let i = 0; i < count; i++) {
-        const f = count === 1 ? 0.5 : i / (count - 1);
-        const angle = side * (0.45 + f * 2.25); // front to back
-        const reach = 40 + Math.sin(f * Math.PI) * 12;
-        const leg: Leg = { side, angle, reach, foot: { x: 0, y: 0 }, from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, t: 1, group: (i + (side > 0 ? 0 : 1)) % 2 };
+    const left = Math.ceil(n / 2), right = n - left;
+    // which sockets carry a leg, front (0) to back (3)
+    const pick = (count: number) => (count >= 4 ? [0, 1, 2, 3] : count === 3 ? [0, 1, 3] : count === 2 ? [0, 3] : [1]);
+    for (const [side, count] of [[-1, left], [1, right]] as const) {
+      pick(count).forEach((i, k) => {
+        const leg: Leg = {
+          side,
+          socket: { x: SOCKETS_X[i], y: side * SOCKET_Y },
+          angle: side * (0.5 + i * 0.66),
+          reach: 52 + (i === 0 || i === 3 ? 6 : 0),
+          foot: { x: 0, y: 0 }, from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, t: 1,
+          group: (k + (side > 0 ? 1 : 0)) % 2,
+        };
         leg.foot = this.restFoot(leg);
         this.legs.push(leg);
-      }
-    };
-    make(left, -1);
-    make(right, 1);
+      });
+    }
+  }
+
+  private toWorld(p: V): V {
+    const c = Math.cos(this.heading), s = Math.sin(this.heading), k = this.scale;
+    return { x: this.x + (p.x * c - p.y * s) * k, y: this.y + (p.x * s + p.y * c) * k };
   }
 
   private restFoot(leg: Leg, lead = 0): V {
-    const a = this.heading + leg.angle;
-    const r = leg.reach * this.scale;
-    const hx = this.x + Math.cos(this.heading) * 6 * this.scale;
-    const hy = this.y + Math.sin(this.heading) * 6 * this.scale;
+    const sock = this.toWorld(leg.socket);
+    const a = this.heading + leg.angle, r = leg.reach * this.scale;
     return {
-      x: hx + Math.cos(a) * r + Math.cos(this.heading) * lead,
-      y: hy + Math.sin(a) * r + Math.sin(this.heading) * lead,
+      x: sock.x + Math.cos(a) * r + Math.cos(this.heading) * lead,
+      y: sock.y + Math.sin(a) * r + Math.sin(this.heading) * lead,
     };
   }
 
-  /** Move the body toward its target or wander, then let the legs catch up. */
   update(dt: number, time: number) {
     if (this.pose === "walk") {
-      let desired = this.heading;
-      let want = this.baseSpeed;
+      let desired = this.heading, want = this.baseSpeed;
       if (this.target) {
-        const dx = this.target.x - this.x, dy = this.target.y - this.y;
-        const d = Math.hypot(dx, dy);
+        const dx = this.target.x - this.x, dy = this.target.y - this.y, d = Math.hypot(dx, dy);
         desired = Math.atan2(dy, dx);
-        want = d < 4 ? 0 : Math.min(this.baseSpeed * 1.6, d * 1.8);
+        want = d < 4 ? 0 : Math.min(this.baseSpeed * 1.8, d * 1.8);
       } else {
         const n = Math.sin(time * 0.0007 * this.jitter + this.wanderPhase) + Math.sin(time * 0.0013 + this.wanderPhase * 2.1) * 0.6;
         desired = this.heading + n * 0.9 * dt;
-        // pause now and then, like a real spider
-        if (Math.sin(time * 0.0004 + this.wanderPhase) > 0.82) want = 0;
+        if (Math.sin(time * 0.0004 + this.wanderPhase) > 0.8) want = 0;
       }
       let da = desired - this.heading;
       while (da > Math.PI) da -= Math.PI * 2;
@@ -126,14 +172,14 @@ export class Spider {
     }
     if (this.poseT > 0) this.poseT = Math.max(0, this.poseT - dt);
     this.lunge *= Math.pow(0.02, dt);
+    this.glow = 0.82 + Math.sin(time * 0.003 + this.wanderPhase) * 0.18;
     this.stepLegs(dt);
   }
 
   private stepLegs(dt: number) {
-    const stepTime = 0.16;
-    const threshold = 14 * this.scale;
+    const stepTime = 0.15, threshold = 16 * this.scale;
     const moving = this.legs.filter((l) => l.t < 1);
-    const busyGroup = moving.length ? moving[0].group : -1;
+    const busy = moving.length ? moving[0].group : -1;
     for (const leg of this.legs) {
       if (leg.t < 1) {
         leg.t = Math.min(1, leg.t + dt / stepTime);
@@ -143,153 +189,149 @@ export class Spider {
       }
       const rest = this.restFoot(leg);
       const d = Math.hypot(rest.x - leg.foot.x, rest.y - leg.foot.y);
-      if (d > leg.reach * this.scale * 1.3) {
-        // body outran this foot (fast moves, teleports): plant it again
-        leg.foot = this.restFoot(leg, 4);
+      const far = d > leg.reach * this.scale * 1.2;
+      if (far || this.pose !== "walk") {
+        const f = far ? 1 : Math.min(1, dt * 6);
+        leg.foot.x += (rest.x - leg.foot.x) * f;
+        leg.foot.y += (rest.y - leg.foot.y) * f;
         continue;
       }
-      if (d > threshold && (busyGroup === -1 || busyGroup === leg.group)) {
+      if (d > threshold && (busy === -1 || busy === leg.group)) {
         leg.from = { ...leg.foot };
         leg.to = this.restFoot(leg, this.speed * 0.12 + 3);
         leg.t = 0;
       }
     }
-    if (this.pose !== "walk") {
-      // settle feet when not walking
-      for (const leg of this.legs) if (leg.t >= 1) {
-        const rest = this.restFoot(leg);
-        leg.foot.x += (rest.x - leg.foot.x) * Math.min(1, dt * 6);
-        leg.foot.y += (rest.y - leg.foot.y) * Math.min(1, dt * 6);
-      }
-    }
   }
 
   draw(ctx: CanvasRenderingContext2D) {
-    const s = this.scale;
-    const lx = Math.cos(this.heading) * this.lunge;
-    const ly = Math.sin(this.heading) * this.lunge;
-    const bx = this.x + lx, by = this.y + ly;
+    const k = this.scale;
+    const ox = Math.cos(this.heading) * this.lunge, oy = Math.sin(this.heading) * this.lunge;
     ctx.save();
     ctx.globalAlpha = this.alpha;
+    ctx.translate(ox, oy);
 
-    // shadow
-    ctx.fillStyle = "rgba(40, 52, 110, 0.12)";
+    // glow pooled on the floor under the core
+    const core = this.toWorld({ x: -18, y: 0 });
+    const pool = ctx.createRadialGradient(core.x, core.y, 0, core.x, core.y, 70 * k);
+    pool.addColorStop(0, `hsla(${this.hue}, ${coreSat(this.hue)}%, 58%, ${0.2 * this.glow})`);
+    pool.addColorStop(1, `hsla(${this.hue}, ${coreSat(this.hue)}%, 58%, 0)`);
+    ctx.fillStyle = pool;
+    ctx.fillRect(core.x - 70 * k, core.y - 70 * k, 140 * k, 140 * k);
+
+    // contact shadow
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
     ctx.beginPath();
-    ctx.ellipse(bx + 5, by + 9, 24 * s, 16 * s, this.heading, 0, Math.PI * 2);
+    ctx.ellipse(this.x + 3, this.y + 6, 44 * k, 22 * k, this.heading, 0, Math.PI * 2);
     ctx.fill();
 
     const flip = this.pose === "flip" ? Math.min(1, this.poseT * 2) : 0;
+    for (const leg of this.legs) this.drawLeg(ctx, leg, flip);
 
-    // legs
-    ctx.strokeStyle = this.style.leg;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (const leg of this.legs) {
-      const hx = bx + Math.cos(this.heading) * 6 * s, hy = by + Math.sin(this.heading) * 6 * s;
-      const hipA = this.heading + leg.angle * 0.55;
-      const hip = { x: hx + Math.cos(hipA) * 5 * s, y: hy + Math.sin(hipA) * 5 * s };
-      let foot = leg.foot;
-      if (flip > 0) {
-        // legs curl in when knocked over
-        foot = { x: hip.x + (foot.x - hip.x) * (1 - flip * 0.6), y: hip.y + (foot.y - hip.y) * (1 - flip * 0.6) };
-      }
-      const lift = leg.t < 1 ? Math.sin(leg.t * Math.PI) * 5 * s : 0;
-      const knee = ik(hip, foot, 27 * s, 31 * s, leg.side, lift);
-      // femur thicker than tibia, tapering to a fine tip
-      ctx.lineWidth = 2.4 * s;
-      ctx.beginPath();
-      ctx.moveTo(hip.x, hip.y);
-      ctx.lineTo(knee.x, knee.y);
-      ctx.stroke();
-      ctx.lineWidth = 1.5 * s;
-      ctx.beginPath();
-      ctx.moveTo(knee.x, knee.y);
-      ctx.lineTo(foot.x, foot.y - lift * 0.3);
-      ctx.stroke();
-      ctx.fillStyle = this.style.leg;
-      ctx.beginPath();
-      ctx.arc(knee.x, knee.y, 1.9 * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // abdomen
-    ctx.translate(bx, by);
+    // body sprite
+    const spr = spriteFor(this.hue);
+    ctx.save();
+    ctx.translate(this.x, this.y);
     ctx.rotate(this.heading);
-    const breathe = 1 + Math.sin(performance.now() * 0.004 + this.wanderPhase) * 0.025;
-    const grad = ctx.createRadialGradient(-16 * s, -6 * s, 2 * s, -10 * s, 0, 22 * s);
-    grad.addColorStop(0, this.style.shine);
-    grad.addColorStop(0.45, this.style.shell);
-    grad.addColorStop(1, this.style.shellDark);
-    ctx.fillStyle = grad;
+    const w = BODY_LEN * k, h = (BODY_LEN * SPRITE_H / SPRITE_W) * k;
+    if (spr) ctx.drawImage(spr, -w / 2, -h / 2, w, h);
+    // the core breathes
+    ctx.globalCompositeOperation = "lighter";
+    const cg = ctx.createRadialGradient(-w * 0.2, 0, 0, -w * 0.2, 0, h * 0.42);
+    cg.addColorStop(0, `hsla(${this.hue}, ${coreSat(this.hue)}%, 64%, ${0.35 * this.glow})`);
+    cg.addColorStop(1, `hsla(${this.hue}, ${coreSat(this.hue)}%, 64%, 0)`);
+    ctx.fillStyle = cg;
     ctx.beginPath();
-    ctx.ellipse(-12 * s, 0, 18 * s * breathe, 14 * s * breathe, 0, 0, Math.PI * 2);
+    ctx.arc(-w * 0.2, 0, h * 0.42, 0, Math.PI * 2);
     ctx.fill();
-    // markings: a stripe per mind gene above 160
-    ctx.strokeStyle = "rgba(255,255,255,0.55)";
-    ctx.lineWidth = 1.6 * s;
-    let k = 0;
-    for (let i = 3; i < 8; i++) if (this.genome[i] > 160) {
-      ctx.beginPath();
-      ctx.arc(-12 * s, 0, (5 + k * 3.4) * s, -0.9, 0.9);
-      ctx.stroke();
-      k++;
-    }
-    // head
-    ctx.fillStyle = this.style.leg;
-    ctx.beginPath();
-    ctx.ellipse(8 * s, 0, 8.5 * s, 7.5 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // eyes
-    ctx.fillStyle = this.style.shine;
-    for (const [ex, ey, er] of [[12, -3, 1.9], [12, 3, 1.9], [9.5, -4.8, 1.2], [9.5, 4.8, 1.2]]) {
-      ctx.beginPath();
-      ctx.arc(ex * s, ey * s, er * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
 
     if (this.selected) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(79, 91, 232, 0.6)";
-      ctx.setLineDash([4, 5]);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(bx, by, 44 * s, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      ctx.strokeStyle = `hsla(${this.hue}, ${coreSat(this.hue)}%, 66%, 0.85)`;
+      ctx.lineWidth = 1.2;
+      const r = 66 * k, t = performance.now() * 0.0006;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, r, t + (i * Math.PI) / 2, t + (i * Math.PI) / 2 + 0.9);
+        ctx.stroke();
+      }
     }
+    ctx.restore();
+  }
+
+  private drawLeg(ctx: CanvasRenderingContext2D, leg: Leg, flip: number) {
+    const k = this.scale;
+    const hip = this.toWorld(leg.socket);
+    let foot = leg.foot;
+    if (flip > 0) foot = { x: hip.x + (foot.x - hip.x) * (1 - flip * 0.6), y: hip.y + (foot.y - hip.y) * (1 - flip * 0.6) };
+    const lift = leg.t < 1 ? Math.sin(leg.t * Math.PI) * 6 * k : 0;
+    const knee = ik(hip, foot, 30 * k, 36 * k, leg.side, lift);
+    const tip = { x: foot.x, y: foot.y - lift * 0.3 };
+    segment(ctx, hip, knee, 4.6 * k, 3.4 * k);
+    segment(ctx, knee, tip, 3.2 * k, 1.2 * k);
+    joint(ctx, knee, 3.3 * k);
+    joint(ctx, hip, 3.6 * k);
   }
 
   hit(px: number, py: number) {
-    return Math.hypot(px - this.x, py - this.y) < 36 * this.scale;
+    return Math.hypot(px - this.x, py - this.y) < 48 * this.scale;
   }
 }
 
-/** Two-bone IK: returns the knee for a leg from hip to foot, bending outward. */
+/** A machined leg segment: tapered, lit along one edge like brushed titanium. */
+function segment(ctx: CanvasRenderingContext2D, a: V, b: V, w0: number, w1: number) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const g = ctx.createLinearGradient(a.x + nx * w0, a.y + ny * w0, a.x - nx * w0, a.y - ny * w0);
+  g.addColorStop(0, "#9aa0a8");
+  g.addColorStop(0.35, "#4a4f57");
+  g.addColorStop(1, "#15171b");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(a.x + (nx * w0) / 2, a.y + (ny * w0) / 2);
+  ctx.lineTo(b.x + (nx * w1) / 2, b.y + (ny * w1) / 2);
+  ctx.lineTo(b.x - (nx * w1) / 2, b.y - (ny * w1) / 2);
+  ctx.lineTo(a.x - (nx * w0) / 2, a.y - (ny * w0) / 2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function joint(ctx: CanvasRenderingContext2D, p: V, r: number) {
+  const g = ctx.createRadialGradient(p.x - r * 0.4, p.y - r * 0.4, r * 0.1, p.x, p.y, r);
+  g.addColorStop(0, "#c9ced6");
+  g.addColorStop(0.5, "#5a5f68");
+  g.addColorStop(1, "#16181c");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function ik(hip: V, foot: V, a: number, b: number, side: number, lift: number): V {
   const dx = foot.x - hip.x, dy = foot.y - hip.y;
-  let d = Math.hypot(dx, dy);
-  d = Math.min(d, a + b - 0.01);
+  const d = Math.min(Math.hypot(dx, dy), a + b - 0.01);
   const cosA = (a * a + d * d - b * b) / (2 * a * d || 1);
   const ang = Math.acos(Math.max(-1, Math.min(1, cosA)));
-  const base = Math.atan2(dy, dx);
-  const k = base - side * ang;
+  const k = Math.atan2(dy, dx) - side * ang;
   return { x: hip.x + Math.cos(k) * a, y: hip.y + Math.sin(k) * a - lift };
 }
 
-/** Draws a still portrait of a genome into a small canvas. */
-export function portrait(canvas: HTMLCanvasElement, g: Genome) {
+/** Still portrait of a genome for lists and panels. */
+export async function portrait(canvas: HTMLCanvasElement, g: Genome) {
+  await ready;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = canvas.clientWidth || 64, h = canvas.clientHeight || 64;
   canvas.width = w * dpr;
   canvas.height = h * dpr;
   const ctx = canvas.getContext("2d")!;
   ctx.scale(dpr, dpr);
-  const sp = new Spider(0, g, w / 2 + 4, h / 2, (w / 64) * 0.62);
-  sp.heading = -Math.PI / 2 - 0.35;
-  sp.legs = [];
-  (sp as any).buildLegs();
+  const sp = new Spider(0, g, w / 2, h / 2 + 2, (w / 64) * 0.4);
+  sp.heading = -Math.PI / 2;
+  sp.buildLegs();
   sp.pose = "crouch";
-  for (let i = 0; i < 20; i++) sp.update(0.05, 0);
+  for (let i = 0; i < 30; i++) sp.update(0.05, 0);
   sp.draw(ctx);
 }
+
+export const spritesReady = ready;
+export { coreSat };
