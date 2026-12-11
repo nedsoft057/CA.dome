@@ -10,9 +10,9 @@ export function gnomeFiles(id: number, path: string, arena: string) {
 //   - it shows its own page on gnoweb
 //   - its owner can tell it to pick a fight, and the realm attacks on its own
 //     behalf, as itself
-package gnome${id}
+package gnodome${id}
 
-import "${arena}"
+import arena "${arena}"
 
 const ID = ${id}
 
@@ -33,7 +33,7 @@ func Render(path string) string {
 }
 `;
   return [
-    { name: `gnome${id}.gno`, body },
+    { name: `gnodome${id}.gno`, body },
     { name: "gnomod.toml", body: `module = "${path}"\ngno = "0.9"\n` },
   ];
 }

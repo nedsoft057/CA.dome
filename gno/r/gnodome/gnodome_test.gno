@@ -1,4 +1,4 @@
-package arena
+package gnodome
 
 import "testing"
 

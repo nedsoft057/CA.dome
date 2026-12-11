@@ -1,12 +1,12 @@
-// PKGPATH: gno.land/r/test/not_owner
-package not_owner
+// PKGPATH: gno.land/r/test/unproven
+package unproven
 
 import (
 	"chain"
 	"testing"
 
 	"gno.land/p/nt/testutils/v0"
-	"gno.land/r/gnodome/arena"
+	arena "gno.land/r/gnodome/gnodome"
 )
 
 var (
@@ -29,8 +29,9 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(boss))
 	testing.SetOriginCaller(bob)
 	testing.SetRealm(testing.NewUserRealm(bob))
-	arena.Clash(cross(cur), a, b)
+	testing.SetOriginSend(chain.Coins{{"ugnot", arena.BreedFee}})
+	arena.Breed(cross(cur), a, b, "Kit")
 }
 
 // Error:
-// you do not own this gnome
+// Ember has not won a clash yet

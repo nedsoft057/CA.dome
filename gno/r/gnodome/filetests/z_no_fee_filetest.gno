@@ -1,12 +1,12 @@
-// PKGPATH: gno.land/r/test/unproven
-package unproven
+// PKGPATH: gno.land/r/test/no_fee
+package no_fee
 
 import (
 	"chain"
 	"testing"
 
 	"gno.land/p/nt/testutils/v0"
-	"gno.land/r/gnodome/arena"
+	arena "gno.land/r/gnodome/gnodome"
 )
 
 var (
@@ -29,9 +29,8 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(boss))
 	testing.SetOriginCaller(bob)
 	testing.SetRealm(testing.NewUserRealm(bob))
-	testing.SetOriginSend(chain.Coins{{"ugnot", arena.BreedFee}})
 	arena.Breed(cross(cur), a, b, "Kit")
 }
 
 // Error:
-// Ember has not won a clash yet
+// send exactly 100000 ugnot

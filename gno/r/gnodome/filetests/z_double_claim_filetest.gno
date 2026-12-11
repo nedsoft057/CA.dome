@@ -1,12 +1,12 @@
-// PKGPATH: gno.land/r/test/wrong_realm
-package wrong_realm
+// PKGPATH: gno.land/r/test/double_claim
+package double_claim
 
 import (
 	"chain"
 	"testing"
 
 	"gno.land/p/nt/testutils/v0"
-	"gno.land/r/gnodome/arena"
+	arena "gno.land/r/gnodome/gnodome"
 )
 
 var (
@@ -27,9 +27,9 @@ func main(cur realm) {
 	}
 	testing.SetOriginCaller(boss)
 	testing.SetRealm(testing.NewUserRealm(boss))
-	testing.SetRealm(testing.NewCodeRealm(arena.ChildPath(b)))
-	arena.ClashFrom(cross(cur), a, b)
+	testing.SetRealm(testing.NewCodeRealm(arena.ChildPath(a)))
+	arena.Claim(cross(cur), a)
 }
 
 // Error:
-// only gnome 0's realm can do this
+// gnome already alive

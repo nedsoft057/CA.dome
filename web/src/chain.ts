@@ -133,7 +133,7 @@ export async function connect(): Promise<string> {
 }
 
 async function doContract(messages: unknown[], gasWanted = 30_000_000) {
-  const res = await window.adena.DoContract({ messages, gasFee: 1_000_000, gasWanted });
+  const res = await window.adena.DoContract({ messages, gasFee: 300_000, gasWanted });
   if (res.status !== "success") throw new Error(res.message || "The transaction failed");
   return res;
 }

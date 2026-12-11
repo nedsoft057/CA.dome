@@ -13,7 +13,7 @@
 //
 // The arena never trusts a child about its genes: the genome it stores is the
 // one it computed, and every clash is decided here with that genome.
-package arena
+package gnodome
 
 import (
 	"chain"
@@ -82,15 +82,47 @@ type ClashRecord struct {
 	ViaRealm bool // started by the gnome's own realm rather than its owner
 }
 
+// State is kept in fixed pages of 32 entries. Adding a gnome or a fight only
+// rewrites the one small page it lands in, so every write costs about the
+// same gas on day one and on day ninety, however long the history gets.
+const pageSize = 32
+
+type gnomePage struct{ items [pageSize]*Gnome }
+type clashPage struct{ items [pageSize]*ClashRecord }
+
 var (
-	admin    address
-	selfPath string
-	gnomes   []*Gnome
-	clashes  []*ClashRecord
-	clashSeq int
-	founders int
-	pending  = map[string]int{} // breeder address -> unclaimed tickets
+	admin      address
+	selfPath   string
+	gnomePages []*gnomePage
+	nGnomes    int
+	clashPages []*clashPage
+	clashSeq   int // also the number of clashes stored
+	founders   int
+	pending    = map[string]int{} // breeder address -> unclaimed tickets
 )
+
+func gnomeAt(id int) *Gnome { return gnomePages[id/pageSize].items[id%pageSize] }
+
+func pushGnome(g *Gnome) {
+	if nGnomes%pageSize == 0 {
+		gnomePages = append(gnomePages, &gnomePage{})
+	}
+	gnomePages[nGnomes/pageSize].items[nGnomes%pageSize] = g
+	nGnomes++
+}
+
+// clashAt returns clash number id (ids start at 1).
+func clashAt(id int) *ClashRecord { i := id - 1; return clashPages[i/pageSize].items[i%pageSize] }
+
+func pushClash(c *ClashRecord) {
+	i := c.ID - 1
+	if i%pageSize == 0 {
+		clashPages = append(clashPages, &clashPage{})
+	}
+	clashPages[i/pageSize].items[i%pageSize] = c
+}
+
+func pendingOf(addr address) int { return pending[addr.String()] }
 
 func init() {
 	admin = unsafe.OriginCaller()
@@ -145,10 +177,10 @@ func Breed(cur realm, a, b int, name string) int {
 		assert(p.LastBreed == 0 || now-p.LastBreed >= BreedCooldown, p.Name+" is resting after breeding")
 	}
 	breeder := caller.Address()
-	assert(pending[breeder.String()] < MaxPending, "deploy your pending gnomes first")
-	assert(len(gnomes) < MaxPopulation, "the dome is full")
+	assert(pendingOf(breeder) < MaxPending, "deploy your pending gnomes first")
+	assert(nGnomes < MaxPopulation, "the dome is full")
 
-	seed := strconv.FormatInt(now, 10) + ":" + strconv.Itoa(len(gnomes)) + ":" + breeder.String()
+	seed := strconv.FormatInt(now, 10) + ":" + strconv.Itoa(nGnomes) + ":" + breeder.String()
 	birth := genes.Breed(pa.Genome, pb.Genome, seed)
 
 	gen := pa.Gen
@@ -182,12 +214,12 @@ func Claim(cur realm, id int) {
 
 	g.Alive = true
 	g.BornAt = runtime.ChainHeight()
-	if k := g.Owner.String(); pending[k] > 0 {
-		pending[k]--
+	if n := pendingOf(g.Owner); n > 0 {
+		pending[g.Owner.String()] = n - 1
 	}
 	if g.ParentA != NoParent {
-		gnomes[g.ParentA].Children++
-		gnomes[g.ParentB].Children++
+		gnomeAt(g.ParentA).Children++
+		gnomeAt(g.ParentB).Children++
 	}
 }
 
@@ -238,10 +270,7 @@ func clash(a, b int, viaRealm bool) int {
 	gb.Rating = floor(gb.Rating + rec.DeltaB)
 	ga.LastClash = now
 
-	clashes = append(clashes, rec)
-	if len(clashes) > MaxClashLog {
-		clashes = clashes[len(clashes)-MaxClashLog:]
-	}
+	pushClash(rec)
 	return rec.ID
 }
 
@@ -268,7 +297,7 @@ func ChildPath(id int) string { return mustGnome(id).Path }
 func OwnerOf(id int) address { return mustGnome(id).Owner }
 
 // Count is the number of gnomes, born or pending.
-func Count() int { return len(gnomes) }
+func Count() int { return nGnomes }
 
 // Admin is the address that may place founders.
 func Admin() address { return admin }
@@ -277,7 +306,7 @@ func Admin() address { return admin }
 // internals
 
 func newTicket(name string, g genes.Genome, gen, a, b int, owner address) *Gnome {
-	id := len(gnomes)
+	id := nGnomes
 	if name == "" {
 		name = "gnome" + strconv.Itoa(id)
 	}
@@ -286,18 +315,18 @@ func newTicket(name string, g genes.Genome, gen, a, b int, owner address) *Gnome
 		Owner: owner, Path: pathFor(owner, id), Rating: StartRating,
 		TicketAt: runtime.ChainHeight(),
 	}
-	gnomes = append(gnomes, gn)
+	pushGnome(gn)
 	pending[owner.String()]++
 	return gn
 }
 
 func pathFor(owner address, id int) string {
-	return runtime.ChainDomain() + "/r/" + owner.String() + "/gnome" + strconv.Itoa(id)
+	return runtime.ChainDomain() + "/r/" + owner.String() + "/gnodome" + strconv.Itoa(id)
 }
 
 func mustGnome(id int) *Gnome {
-	assert(id >= 0 && id < len(gnomes), "no gnome "+strconv.Itoa(id))
-	return gnomes[id]
+	assert(id >= 0 && id < nGnomes, "no gnome "+strconv.Itoa(id))
+	return gnomeAt(id)
 }
 
 func mustAlive(id int) *Gnome {

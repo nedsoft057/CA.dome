@@ -348,10 +348,16 @@ async function startFight(attacker: number, rival: number) {
       seed = sim!.clashes.find((c) => c.id === id)!.seed;
     } else {
       toast("Confirm the fight in Adena");
+      const before = state.stats?.clashes ?? 0;
       await chain.call(state.me, "Clash", [attacker, rival]);
-      const recent = await chain.loadClashes(10);
-      const rec = recent.find((c) => c.a === attacker && c.b === rival);
-      if (!rec) throw new Error("The fight went through, but it is not readable yet. Refresh in a few seconds.");
+      // public RPC nodes can lag a few seconds behind each other
+      let rec: ClashView | undefined;
+      for (let i = 0; i < 12 && !rec; i++) {
+        const recent = await chain.loadClashes(10).catch(() => []);
+        rec = recent.find((c) => c.a === attacker && c.b === rival && c.id > before);
+        if (!rec) await sleep(2500);
+      }
+      if (!rec) throw new Error("The fight is on chain but the RPC hasn't caught up. It will appear in the log shortly.");
       seed = rec.seed;
     }
     await replayFight(a, b, seed);
@@ -382,7 +388,8 @@ async function replayFight(a: GnomeView, b: GnomeView, seed: string) {
 
 // ------------------------------------------------------------------ breeding
 
-type Step = "idle" | "ticket" | "deploy" | "hatched";
+type Step = "idle" | "ticket" | "deploy" | "activating" | "hatched";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let breedStep: Step = "idle";
 let pendingChild = -1;
 
@@ -418,7 +425,7 @@ function renderBreed() {
     ["hatched", "It claims its ticket and hatches in the dome"],
   ];
   const order: Step[] = ["idle", "ticket", "deploy", "hatched"];
-  const at = order.indexOf(breedStep);
+  const at = breedStep === "activating" ? 3 : order.indexOf(breedStep);
   box.innerHTML = `<button class="close" aria-label="Close" data-close-breed>×</button>
     <h3>Breed</h3>
     <p class="sub">Genes come from either parent or a blend, then may mutate. The fee goes to the parents' owners.</p>
@@ -434,7 +441,9 @@ function renderBreed() {
       ? `<button class="btn btn-amber" data-breed ${!a || !b || problems.length || state.busy ? "disabled" : ""}>Breed for ${gnot(fee)}</button>`
       : breedStep === "deploy"
         ? `<button class="btn btn-amber" data-hatch="${pendingChild}" ${state.busy ? "disabled" : ""}>Deploy and hatch</button>`
-        : breedStep === "hatched"
+        : breedStep === "activating"
+          ? `<button class="btn btn-amber" disabled>Onyx is activating the realm…</button>`
+          : breedStep === "hatched"
           ? `<button class="btn btn-line" data-close-breed>Done</button>`
           : `<button class="btn btn-amber" disabled>Waiting for the chain</button>`}</div>`;
   box.querySelectorAll<HTMLCanvasElement>("canvas[data-slot]").forEach((cv) => portrait(cv, parseHex(byId(+cv.dataset.slot!).genome)));
@@ -453,10 +462,15 @@ async function doBreed() {
       pendingChild = sim!.breed(a, b, name, state.me);
     } else {
       toast("Confirm the stud fee in Adena");
+      const before = state.gnomes.length;
       await chain.call(state.me, "Breed", [a, b, name], state.stats!.breedFee);
-      const all = await chain.loadGnomes();
-      const egg = all.filter((g) => g.owner === state.me && !g.alive).sort((x, y) => y.id - x.id)[0];
-      if (!egg) throw new Error("The ticket was paid, but the egg is not readable yet. Refresh in a few seconds.");
+      let egg: GnomeView | undefined;
+      for (let i = 0; i < 12 && !egg; i++) {
+        const all = await chain.loadGnomes().catch(() => [] as GnomeView[]);
+        egg = all.filter((g) => g.owner === state.me && !g.alive && g.id >= before).sort((x, y) => y.id - x.id)[0];
+        if (!egg) await sleep(2500);
+      }
+      if (!egg) throw new Error("The ticket is paid. Your egg will show under Eggs once the RPC catches up.");
       pendingChild = egg.id;
     }
     breedStep = "deploy";
@@ -485,6 +499,17 @@ async function doHatch(id: number) {
     } else {
       toast(`Confirm the deploy of ${g.path.split("/").pop()} in Adena`);
       await chain.addPackage(state.me, g.path, gnomeFiles(id, g.path, chain.CONFIG.arena));
+      // Onyx type-checks new code before switching it on. The child claims its
+      // ticket the moment its realm is activated, usually within a minute or two.
+      breedStep = "activating";
+      renderBreed();
+      toast(`${g.name}'s realm is deployed. Onyx is activating it, usually within a couple of minutes.`);
+      let alive = false;
+      for (let i = 0; i < 72 && !alive; i++) {
+        await sleep(5000);
+        alive = (await chain.loadGnomes().catch(() => [] as GnomeView[])).some((x) => x.id === id && x.alive);
+      }
+      if (!alive) throw new Error("The realm is deployed but not activated yet. It will hatch on its own; check Eggs later.");
     }
     breedStep = "hatched";
     state.picks = [];

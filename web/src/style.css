@@ -141,7 +141,7 @@ main > section:not(.hero) { padding: 0 20px; }
 .fight .verdict { margin-top: 12px; font-weight: 600; color: var(--amber); }
 
 /* highlight cards above the stage */
-.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .hl {
   display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 18px;
   border: 1px solid var(--line); background: linear-gradient(180deg, #111112, #0a0a0b); cursor: pointer; min-width: 0;

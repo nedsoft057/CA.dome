@@ -1,4 +1,4 @@
-package arena
+package gnodome
 
 import (
 	"strconv"
@@ -14,11 +14,11 @@ import (
 func GnomesJSON(from, limit int) string {
 	var sb strings.Builder
 	sb.WriteString("[")
-	for i := from; i < len(gnomes) && i < from+limit; i++ {
+	for i := from; i < nGnomes && i < from+limit; i++ {
 		if i > from {
 			sb.WriteString(",")
 		}
-		writeGnome(&sb, gnomes[i])
+		writeGnome(&sb, gnomeAt(i))
 	}
 	sb.WriteString("]")
 	return sb.String()
@@ -35,13 +35,11 @@ func GnomeJSON(id int) string {
 func ClashesJSON(limit int) string {
 	var sb strings.Builder
 	sb.WriteString("[")
-	n := 0
-	for i := len(clashes) - 1; i >= 0 && n < limit; i-- {
+	for id, n := clashSeq, 0; id >= 1 && n < limit; id, n = id-1, n+1 {
 		if n > 0 {
 			sb.WriteString(",")
 		}
-		writeClash(&sb, clashes[i], false)
-		n++
+		writeClash(&sb, clashAt(id), false)
 	}
 	sb.WriteString("]")
 	return sb.String()
@@ -49,20 +47,19 @@ func ClashesJSON(limit int) string {
 
 // ClashJSON returns one clash with every round replayed.
 func ClashJSON(id int) string {
-	for i := len(clashes) - 1; i >= 0; i-- {
-		if clashes[i].ID == id {
-			var sb strings.Builder
-			writeClash(&sb, clashes[i], true)
-			return sb.String()
-		}
+	if id < 1 || id > clashSeq {
+		panic("no clash " + strconv.Itoa(id))
 	}
-	panic("no clash " + strconv.Itoa(id))
+	var sb strings.Builder
+	writeClash(&sb, clashAt(id), true)
+	return sb.String()
 }
 
 // StatsJSON is the dome at a glance.
 func StatsJSON() string {
 	alive, topGen := 0, 0
-	for _, g := range gnomes {
+	for i := 0; i < nGnomes; i++ {
+		g := gnomeAt(i)
 		if g.Alive {
 			alive++
 		}
@@ -70,7 +67,7 @@ func StatsJSON() string {
 			topGen = g.Gen
 		}
 	}
-	return `{"gnomes":` + strconv.Itoa(len(gnomes)) +
+	return `{"gnomes":` + strconv.Itoa(nGnomes) +
 		`,"alive":` + strconv.Itoa(alive) +
 		`,"generations":` + strconv.Itoa(topGen+1) +
 		`,"clashes":` + strconv.Itoa(clashSeq) +
@@ -130,7 +127,7 @@ func writeClash(sb *strings.Builder, c *ClashRecord, rounds bool) {
 	sb.WriteString(`,"height":` + strconv.FormatInt(c.Height, 10))
 	sb.WriteString(`,"viaRealm":` + strconv.FormatBool(c.ViaRealm))
 	if rounds {
-		res := genes.Clash(gnomes[c.A].Genome, gnomes[c.B].Genome, c.Seed)
+		res := genes.Clash(gnomeAt(c.A).Genome, gnomeAt(c.B).Genome, c.Seed)
 		sb.WriteString(`,"rounds":[`)
 		for i, r := range res.Rounds {
 			if i > 0 {
@@ -143,8 +140,8 @@ func writeClash(sb *strings.Builder, c *ClashRecord, rounds bool) {
 				`,"winner":` + strconv.Itoa(r.Winner) +
 				`,"byLegs":` + strconv.FormatBool(r.ByLegs) + `}`)
 		}
-		sb.WriteString(`],"energyA":` + strconv.Itoa(gnomes[c.A].Genome.Energy()))
-		sb.WriteString(`,"energyB":` + strconv.Itoa(gnomes[c.B].Genome.Energy()))
+		sb.WriteString(`],"energyA":` + strconv.Itoa(gnomeAt(c.A).Genome.Energy()))
+		sb.WriteString(`,"energyB":` + strconv.Itoa(gnomeAt(c.B).Genome.Energy()))
 	}
 	sb.WriteString("}")
 }
@@ -175,7 +172,7 @@ func Render(path string) string {
 		return renderHome()
 	case len(parts) == 2 && parts[0] == "gnome":
 		id, err := strconv.Atoi(parts[1])
-		if err != nil || id < 0 || id >= len(gnomes) {
+		if err != nil || id < 0 || id >= nGnomes {
 			return "# No such gnome"
 		}
 		return RenderGnome(id)
@@ -187,7 +184,7 @@ func renderHome() string {
 	var sb strings.Builder
 	sb.WriteString("# Gnodome\n\n")
 	sb.WriteString("Contracts that breed. Every gnome below is its own realm. They fight, the winners breed, and the rules live in an immutable package nobody can change.\n\n")
-	sb.WriteString("**" + strconv.Itoa(len(gnomes)) + "** gnomes · **" + strconv.Itoa(clashSeq) + "** clashes\n\n")
+	sb.WriteString("**" + strconv.Itoa(nGnomes) + "** gnomes · **" + strconv.Itoa(clashSeq) + "** clashes\n\n")
 	sb.WriteString("| # | Gnome | Temper | Gen | Rating | W-L-D | Kids | Status |\n|---|---|---|---|---|---|---|---|\n")
 	for _, g := range ranked() {
 		status := "alive"
@@ -209,8 +206,8 @@ func RenderGnome(id int) string {
 	sb.WriteString("# " + g.Name + "\n\n")
 	sb.WriteString("Gnome #" + strconv.Itoa(g.ID) + " · generation " + strconv.Itoa(g.Gen) + " · " + g.Genome.Temper() + "\n\n")
 	if g.ParentA != NoParent {
-		sb.WriteString("Child of [" + gnomes[g.ParentA].Name + "](" + webPath() + ":gnome/" + strconv.Itoa(g.ParentA) + ") and [" +
-			gnomes[g.ParentB].Name + "](" + webPath() + ":gnome/" + strconv.Itoa(g.ParentB) + ")\n\n")
+		sb.WriteString("Child of [" + gnomeAt(g.ParentA).Name + "](" + webPath() + ":gnome/" + strconv.Itoa(g.ParentA) + ") and [" +
+			gnomeAt(g.ParentB).Name + "](" + webPath() + ":gnome/" + strconv.Itoa(g.ParentB) + ")\n\n")
 	} else {
 		sb.WriteString("Founder\n\n")
 	}
@@ -224,9 +221,9 @@ func RenderGnome(id int) string {
 			case g.Blended[i]:
 				from = "both"
 			case g.FromA[i]:
-				from = gnomes[g.ParentA].Name
+				from = gnomeAt(g.ParentA).Name
 			default:
-				from = gnomes[g.ParentB].Name
+				from = gnomeAt(g.ParentB).Name
 			}
 		}
 		sb.WriteString("| " + genes.Names[i] + " | " + strconv.Itoa(int(g.Genome[i])) + " | " + from + " |\n")
@@ -238,8 +235,10 @@ func RenderGnome(id int) string {
 }
 
 func ranked() []*Gnome {
-	out := make([]*Gnome, len(gnomes))
-	copy(out, gnomes)
+	out := make([]*Gnome, nGnomes)
+	for i := range out {
+		out[i] = gnomeAt(i)
+	}
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && better(out[j], out[j-1]); j-- {
 			out[j], out[j-1] = out[j-1], out[j]

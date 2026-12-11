@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"gno.land/p/nt/testutils/v0"
-	"gno.land/r/gnodome/arena"
+	arena "gno.land/r/gnodome/gnodome"
 )
 
 var (
@@ -63,12 +63,12 @@ func main(cur realm) {
 	if a != 0 || b != 1 || c != 2 {
 		fail("ids")
 	}
-	if !strings.HasSuffix(arena.ChildPath(a), "/r/"+boss.String()+"/gnome0") {
+	if !strings.HasSuffix(arena.ChildPath(a), "/r/"+boss.String()+"/gnodome0") {
 		fail("path " + arena.ChildPath(a))
 	}
 
 	// A stranger realm cannot claim someone else's ticket.
-	testing.SetRealm(testing.NewCodeRealm("gno.land/r/" + bob.String() + "/gnome0"))
+	testing.SetRealm(testing.NewCodeRealm("gno.land/r/" + bob.String() + "/gnodome0"))
 
 	// Each founder hatches from its own exact path.
 	for _, id := range []int{a, b, c} {
@@ -115,7 +115,7 @@ func main(cur realm) {
 	testing.SetRealm(testing.NewUserRealm(bob))
 	testing.SetOriginSend(chain.Coins{})
 
-	testing.IssueCoins(chain.PackageAddress("gno.land/r/gnodome/arena"), chain.Coins{{"ugnot", arena.BreedFee}})
+	testing.IssueCoins(chain.PackageAddress("gno.land/r/gnodome/gnodome"), chain.Coins{{"ugnot", arena.BreedFee}})
 	testing.SetOriginSend(chain.Coins{{"ugnot", arena.BreedFee}})
 	kid := arena.Breed(cross(cur), a, b, "Kit")
 	kj := arena.GnomeJSON(kid)
@@ -123,7 +123,7 @@ func main(cur realm) {
 		fail("bad child: " + arena.GnomeJSON(kid))
 	}
 	kpath := arena.ChildPath(kid)
-	if !strings.HasSuffix(kpath, "/r/"+bob.String()+"/gnome"+strconv.Itoa(kid)) {
+	if !strings.HasSuffix(kpath, "/r/"+bob.String()+"/gnodome"+strconv.Itoa(kid)) {
 		fail("child path " + kpath)
 	}
 	if gnome(a).Earned+gnome(b).Earned != arena.BreedFee {

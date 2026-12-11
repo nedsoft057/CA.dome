@@ -1,12 +1,12 @@
-// PKGPATH: gno.land/r/test/no_fee
-package no_fee
+// PKGPATH: gno.land/r/test/stranger_claim
+package stranger_claim
 
 import (
 	"chain"
 	"testing"
 
 	"gno.land/p/nt/testutils/v0"
-	"gno.land/r/gnodome/arena"
+	arena "gno.land/r/gnodome/gnodome"
 )
 
 var (
@@ -21,16 +21,9 @@ func main(cur realm) {
 	a := arena.Found(cross(cur), "Ember", "20f0f0e040201060")
 	b := arena.Found(cross(cur), "Moss", "8080401090d02020")
 	_, _ = a, b
-	for _, id := range []int{a, b} {
-		testing.SetRealm(testing.NewCodeRealm(arena.ChildPath(id)))
-		arena.Claim(cross(cur), id)
-	}
-	testing.SetOriginCaller(boss)
-	testing.SetRealm(testing.NewUserRealm(boss))
-	testing.SetOriginCaller(bob)
-	testing.SetRealm(testing.NewUserRealm(bob))
-	arena.Breed(cross(cur), a, b, "Kit")
+	testing.SetRealm(testing.NewCodeRealm("gno.land/r/" + bob.String() + "/gnodome0"))
+	arena.Claim(cross(cur), a)
 }
 
 // Error:
-// send exactly 100000 ugnot
+// this realm is not gno.land/r/g1vfhhxu6lta047h6lta047h6lta047h6letcvqk/gnodome0
