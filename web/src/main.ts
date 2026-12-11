@@ -59,24 +59,48 @@ async function load() {
   render();
 }
 
+let lastRead = 0; // when chain data was last read successfully
+
+function showOffline(first: boolean) {
+  const mode = $("#mode");
+  mode.className = "mode sim";
+  const t = lastRead ? new Date(lastRead).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  mode.innerHTML = first
+    ? `<i></i>Connecting to Onyx…`
+    : `<i></i>Onyx RPC isn't answering. Showing chain data read at ${t}, retrying`;
+  if (first) $("#kicker").textContent = "Connecting to Gno.land…";
+}
+
+async function liveLoad() {
+  try {
+    await load();
+    lastRead = Date.now();
+  } catch (e) {
+    console.warn("Onyx RPC unreachable", e);
+    showOffline(!lastRead);
+  }
+}
+
 async function boot() {
   if (chain.CONFIG.arena) {
-    try {
-      state.mode = "live";
-      await load();
-      ($("#link-arena") as HTMLAnchorElement).href = chain.gnowebLink(chain.CONFIG.arena);
-      $("#genes-path").textContent = chain.CONFIG.genes.replace(/^gno\.land\//, "") || "p/genes";
-      setInterval(() => !state.busy && load().catch(() => {}), 15_000);
-      return;
-    } catch (e) {
-      console.warn("arena unreachable, using the local dome", e);
+    // Live site: only ever show chain data. If the RPC is down, say so and keep trying.
+    state.mode = "live";
+    ($("#link-arena") as HTMLAnchorElement).href = chain.gnowebLink(chain.CONFIG.arena);
+    $("#genes-path").textContent = chain.CONFIG.genes.replace(/^gno\.land\//, "") || "p/genes";
+    showOffline(true);
+    await liveLoad();
+    while (!lastRead) {
+      await new Promise((r) => setTimeout(r, 8000));
+      await liveLoad();
     }
+    setInterval(() => !state.busy && liveLoad(), 15_000);
+    return;
   }
+  // Local development without an arena configured: a clearly labelled preview.
   state.mode = "sim";
   sim = new SimArena();
   ($("#link-arena") as HTMLAnchorElement).href = "https://github.com/nedsoft057/Gnodome/tree/main/gno";
   await load();
-  // ambient fights so the preview dome is never still
   setInterval(() => {
     if (state.busy || !sim) return;
     const alive = sim.gnomes.filter((g) => g.alive && g.owner !== SIM_ME);
