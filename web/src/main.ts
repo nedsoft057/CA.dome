@@ -320,7 +320,7 @@ async function startFight(attacker: number, rival: number) {
 async function replayFight(a: GnomeView, b: GnomeView, seed: string) {
   const panel = $("#fight");
   panel.hidden = false;
-  $(".dome").classList.add("busy");
+
   const draw = (i: number, res: Result) => {
     const rows = res.rounds.map((r, k) => `<tr class="${k === i ? "now" : ""}" ${k > i ? 'style="opacity:.3"' : ""}>
       <td>Round ${k + 1}</td><td>${r.bidA}</td><td>${r.bidB}</td><td>${k <= i ? (r.winner === 1 ? esc(a.name) : r.winner === 2 ? esc(b.name) : "nobody") : ""}</td></tr>`).join("");
@@ -331,7 +331,7 @@ async function replayFight(a: GnomeView, b: GnomeView, seed: string) {
       ${done ? `<div class="verdict">${verdict}</div>` : ""}`;
   };
   await dome.playFight(a, b, seed, draw);
-  setTimeout(() => { panel.hidden = true; $(".dome").classList.remove("busy"); }, 4000);
+  setTimeout(() => (panel.hidden = true), 4000);
 }
 
 // ------------------------------------------------------------------ breeding

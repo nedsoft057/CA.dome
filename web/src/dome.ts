@@ -108,7 +108,15 @@ export class Dome {
     sa.target = { x: f.cx - gap, y: f.cy };
     sb.target = { x: f.cx + gap, y: f.cy };
     for (const sp of this.spiders.values()) if (sp !== sa && sp !== sb) sp.alpha = 0.22;
-    await wait(this.reduced ? 200 : 1700);
+    // walk in, then guarantee they square up even if a slow gnome lagged
+    for (let i = 0; i < 24; i++) {
+      await wait(this.reduced ? 10 : 80);
+      if (Math.hypot(sa.x - sa.target.x, sa.y - sa.target.y) < 6 && Math.hypot(sb.x - sb.target!.x, sb.y - sb.target!.y) < 6) break;
+    }
+    for (const [sp, t] of [[sa, sa.target], [sb, sb.target]] as const) {
+      const from = { x: sp.x, y: sp.y };
+      for (let k = 1; k <= 10; k++) { sp.x = from.x + (t!.x - from.x) * (k / 10); sp.y = from.y + (t!.y - from.y) * (k / 10); }
+    }
     sa.pose = sb.pose = "crouch";
     sa.heading = 0;
     sb.heading = Math.PI;
