@@ -1,0 +1,35 @@
+// PKGPATH: gno.land/r/test/cooldown
+package cooldown
+
+import (
+	"chain"
+	"testing"
+
+	"gno.land/p/nt/testutils/v0"
+	"gno.land/r/gnodome/arena"
+)
+
+var (
+	boss = testutils.TestAddress("boss")
+	bob  = testutils.TestAddress("bob")
+)
+
+func main(cur realm) {
+	testing.SetOriginCaller(boss)
+	testing.SetRealm(testing.NewUserRealm(boss))
+	testing.SetOriginSend(chain.Coins{})
+	a := arena.Found(cross(cur), "Ember", "20f0f0e040201060")
+	b := arena.Found(cross(cur), "Moss", "8080401090d02020")
+	_, _ = a, b
+	for _, id := range []int{a, b} {
+		testing.SetRealm(testing.NewCodeRealm(arena.ChildPath(id)))
+		arena.Claim(cross(cur), id)
+	}
+	testing.SetOriginCaller(boss)
+	testing.SetRealm(testing.NewUserRealm(boss))
+	arena.Clash(cross(cur), a, b)
+	arena.Clash(cross(cur), a, b)
+}
+
+// Error:
+// Ember is catching its breath
