@@ -140,6 +140,37 @@ main > section:not(.hero) { padding: 0 20px; }
 .fight tr.now td { color: var(--ink); background: var(--amber-soft); }
 .fight .verdict { margin-top: 12px; font-weight: 600; color: var(--amber); }
 
+/* highlight cards above the stage */
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+.hl {
+  display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 18px;
+  border: 1px solid var(--line); background: linear-gradient(180deg, #111112, #0a0a0b); cursor: pointer; min-width: 0;
+  font: inherit; color: inherit; text-align: left;
+  transition: border-color 0.2s;
+}
+.hl:hover { border-color: var(--line-2); }
+.hl canvas { width: 46px; height: 46px; flex: none; }
+.hl div { min-width: 0; }
+.hl small { display: block; font-size: 12px; color: var(--faint); }
+.hl b { display: block; font-size: 16px; font-weight: 500; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl span { display: block; font-size: 12px; color: var(--dim); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* event log and HUD inside the stage */
+.log {
+  position: absolute; left: 20px; top: 46px; width: 260px; margin: 0; padding: 0; list-style: none;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.5; pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent);
+}
+.log li { display: grid; grid-template-columns: 58px 1fr; gap: 8px; color: var(--faint); padding: 3px 0; }
+.log li em { font-style: normal; color: rgba(244, 242, 238, 0.28); }
+.log li b { font-weight: 400; color: var(--dim); }
+.log li.new b { color: var(--amber); }
+.hud {
+  position: absolute; right: 20px; bottom: 16px; display: flex; gap: 18px; font-family: var(--mono); font-size: 11.5px;
+  color: var(--faint); pointer-events: none;
+}
+.hud b { color: var(--dim); font-weight: 400; }
+
 .genes { display: grid; grid-template-columns: 52px 1fr 30px; gap: 6px 10px; align-items: center; font-size: 12px; }
 .genes span { color: var(--faint); }
 .genes em { font-style: normal; text-align: right; font-family: var(--mono); color: var(--dim); }
@@ -233,6 +264,7 @@ main > section:not(.hero) { padding: 0 20px; }
 
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 980px) {
+  .log { width: 220px; }
   .rung { grid-template-columns: 30px 52px 1fr 120px 90px auto; }
   .rung .genome { display: none; }
   .rules-grid { grid-template-columns: 1fr; }
@@ -251,6 +283,11 @@ main > section:not(.hero) { padding: 0 20px; }
   .inspector { left: 10px; right: 10px; width: auto; bottom: 10px; }
   .fight { left: 10px; right: 10px; width: auto; top: 44px; }
   .ticker { display: none; }
+  .cards { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hl { padding: 10px; gap: 8px; }
+  .hl canvas { width: 36px; height: 36px; }
+  .log { display: none; }
+  .hud { left: 12px; right: 12px; justify-content: space-between; bottom: 10px; font-size: 10px; gap: 8px; }
   .rung { grid-template-columns: 48px 1fr auto; grid-template-areas: "pic who score" "dna dna acts"; row-gap: 12px; gap: 12px; }
   .rank, .genome { display: none; }
   .rung canvas { grid-area: pic; width: 48px; height: 48px; }

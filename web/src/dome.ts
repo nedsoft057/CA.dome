@@ -1,11 +1,18 @@
-// The dome: a glass terrarium where every hatched gnome walks as a spider.
-// It also replays fights round by round and hatches eggs.
+// The dome: the arena floor where every hatched gnome walks as itself.
+// Each landmark is a real part of the system:
+//   clash ring    where fights from the arena are replayed
+//   breeding pad  where two parents meet when a birth ticket is issued
+//   hatchery      one pod per unclaimed ticket (an egg waiting for its realm)
+//   p/genes seal  the immutable rulebook every gnome is bound by
 import { Spider, coreHue, coreSat } from "./spider";
 import { parseHex, clash as replay, energy, type Result } from "./genes";
 import type { GnomeView } from "./chain";
 
-interface Egg { id: number; x: number; y: number; hue: number; wobble: number }
-interface Float { x: number; y: number; text: string; color: string; t: number }
+interface Egg { id: number; slot: number; hue: number; wobble: number; crack: number }
+interface Float { x: number; y: number; text: string; color: string; t: number; size?: number }
+interface Mote { x: number; y: number; vx: number; vy: number; a: number }
+
+const POD_SLOTS = 6;
 
 export class Dome {
   canvas: HTMLCanvasElement;
@@ -15,11 +22,14 @@ export class Dome {
   spiders = new Map<number, Spider>();
   eggs = new Map<number, Egg>();
   floats: Float[] = [];
+  tags = new Map<number, { name: string; rating: number; mine: boolean }>();
   selected = -1;
   onSelect: (id: number) => void = () => {};
   private fighting: { a: Spider; b: Spider } | null = null;
+  private pairing: [Spider, Spider] | null = null;
   private rings: { a: number; b: number; maxA: number; maxB: number } | null = null;
   private last = performance.now();
+  private motes: Mote[] = [];
   private reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -30,11 +40,10 @@ export class Dome {
     canvas.addEventListener("click", (e) => {
       const r = canvas.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
-      for (const sp of this.spiders.values()) {
-        if (sp.hit(x, y)) return this.select(sp.id, true);
-      }
+      for (const sp of this.spiders.values()) if (sp.hit(x, y)) return this.select(sp.id, true);
       this.select(-1, true);
     });
+    for (let i = 0; i < 46; i++) this.motes.push({ x: Math.random(), y: Math.random(), vx: (Math.random() - 0.5) * 0.004, vy: -0.002 - Math.random() * 0.004, a: Math.random() });
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -48,35 +57,62 @@ export class Dome {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  private get narrow() { return this.w < 700; }
+
   /** Floor of the dome: an ellipse the spiders stay inside. */
   private floor() {
-    return { cx: this.w / 2, cy: this.h * 0.54, rx: this.w * 0.44, ry: this.h * 0.4 };
+    return this.narrow
+      ? { cx: this.w / 2, cy: this.h * 0.53, rx: this.w * 0.46, ry: this.h * 0.4 }
+      : { cx: this.w / 2, cy: this.h * 0.55, rx: this.w * 0.43, ry: this.h * 0.39 };
+  }
+
+  // landmark positions -------------------------------------------------------
+  private ring() { const f = this.floor(); return { x: f.cx, y: f.cy + f.ry * 0.04, r: Math.min(f.rx, f.ry) * 0.46 }; }
+  private pad() { const f = this.floor(); return this.narrow ? { x: f.cx + f.rx * 0.42, y: f.cy - f.ry * 0.66 } : { x: f.cx + f.rx * 0.7, y: f.cy - f.ry * 0.28 }; }
+  private seal() { const f = this.floor(); return this.narrow ? { x: f.cx - f.rx * 0.42, y: f.cy - f.ry * 0.66 } : { x: f.cx - f.rx * 0.7, y: f.cy - f.ry * 0.28 }; }
+  private hatchery() { const f = this.floor(); return { x: f.cx, y: f.cy + f.ry * (this.narrow ? 0.8 : 0.78) }; }
+  private podPos(slot: number) {
+    const h = this.hatchery(), gap = this.narrow ? 30 : 40;
+    return { x: h.x + (slot - (POD_SLOTS - 1) / 2) * gap, y: h.y };
+  }
+
+  private zones() {
+    const s = this.seal(), p = this.pad(), h = this.hatchery(), k = this.narrow ? 0.75 : 1;
+    return [
+      { x: s.x, y: s.y + 8, rx: 70 * k, ry: 50 * k },
+      { x: p.x, y: p.y + 8, rx: 80 * k, ry: 50 * k },
+      { x: h.x, y: h.y, rx: (this.narrow ? 110 : 150), ry: 44 * k },
+    ];
   }
 
   private randomSpot() {
     const f = this.floor();
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 0.8;
+    const a = Math.random() * Math.PI * 2, r = 0.3 + Math.sqrt(Math.random()) * 0.45;
     return { x: f.cx + Math.cos(a) * f.rx * r, y: f.cy + Math.sin(a) * f.ry * r };
   }
 
-  sync(gnomes: GnomeView[]) {
-    const scale = this.w < 600 ? 0.58 : this.w < 1000 ? 0.78 : 0.95;
+  sync(gnomes: GnomeView[], me = "") {
+    const scale = this.w < 600 ? 0.4 : this.w < 1000 ? 0.62 : 0.72;
     const seen = new Set<number>();
+    this.tags.clear();
     for (const g of gnomes) {
       seen.add(g.id);
+      this.tags.set(g.id, { name: g.name, rating: g.rating, mine: !!me && g.owner === me });
       if (g.alive) {
         if (this.eggs.has(g.id)) {
           const egg = this.eggs.get(g.id)!;
           this.eggs.delete(g.id);
-          this.spawn(g, egg.x, egg.y, scale, true);
+          const p = this.podPos(egg.slot);
+          this.spawn(g, p.x, p.y - 30, scale, true);
         } else if (!this.spiders.has(g.id)) {
           const p = this.randomSpot();
           this.spawn(g, p.x, p.y, scale, false);
         }
       } else if (!this.eggs.has(g.id)) {
-        const f = this.floor();
-        const n = this.eggs.size;
-        this.eggs.set(g.id, { id: g.id, x: f.cx - f.rx * 0.5 + n * 34, y: f.cy + f.ry * 0.62, hue: coreHue(parseHex(g.genome)), wobble: Math.random() * 10 });
+        const used = new Set([...this.eggs.values()].map((e) => e.slot));
+        let slot = 0;
+        while (used.has(slot) && slot < POD_SLOTS - 1) slot++;
+        this.eggs.set(g.id, { id: g.id, slot, hue: coreHue(parseHex(g.genome)), wobble: Math.random() * 10, crack: 0 });
       }
     }
     for (const id of [...this.spiders.keys()]) if (!seen.has(id)) this.spiders.delete(id);
@@ -86,7 +122,8 @@ export class Dome {
     const sp = new Spider(g.id, parseHex(g.genome), x, y, scale);
     if (hatched) {
       sp.alpha = 0;
-      this.floats.push({ x, y: y - 56, text: `${g.name} hatched`, color: "#ff9f2e", t: 2.4 });
+      sp.heading = -Math.PI / 2;
+      this.floats.push({ x, y: y - 50, text: `${g.name} hatched`, color: "#ff9f2e", t: 2.6 });
     }
     this.spiders.set(g.id, sp);
   }
@@ -97,26 +134,23 @@ export class Dome {
     if (fromClick) this.onSelect(id);
   }
 
-  /** Walks a pair of gnomes into the middle and replays their fight round by round. */
+  /** Walks a pair into the clash ring and replays their fight round by round. */
   async playFight(a: GnomeView, b: GnomeView, seed: string, onRound: (i: number, res: Result) => void): Promise<Result> {
     const res = replay(parseHex(a.genome), parseHex(b.genome), seed);
     const sa = this.spiders.get(a.id), sb = this.spiders.get(b.id);
     if (!sa || !sb || this.fighting) return res;
     this.fighting = { a: sa, b: sb };
-    const f = this.floor();
-    const gap = Math.min(150, this.w * 0.14);
-    sa.target = { x: f.cx - gap, y: f.cy };
-    sb.target = { x: f.cx + gap, y: f.cy };
+    const ring = this.ring();
+    const gap = ring.r * 0.62;
+    sa.target = { x: ring.x - gap, y: ring.y };
+    sb.target = { x: ring.x + gap, y: ring.y };
     for (const sp of this.spiders.values()) if (sp !== sa && sp !== sb) sp.alpha = 0.22;
-    // walk in, then guarantee they square up even if a slow gnome lagged
     for (let i = 0; i < 24; i++) {
       await wait(this.reduced ? 10 : 80);
       if (Math.hypot(sa.x - sa.target.x, sa.y - sa.target.y) < 6 && Math.hypot(sb.x - sb.target!.x, sb.y - sb.target!.y) < 6) break;
     }
-    for (const [sp, t] of [[sa, sa.target], [sb, sb.target]] as const) {
-      const from = { x: sp.x, y: sp.y };
-      for (let k = 1; k <= 10; k++) { sp.x = from.x + (t!.x - from.x) * (k / 10); sp.y = from.y + (t!.y - from.y) * (k / 10); }
-    }
+    sa.x = sa.target.x; sa.y = sa.target.y;
+    sb.x = sb.target!.x; sb.y = sb.target!.y;
     sa.pose = sb.pose = "crouch";
     sa.heading = 0;
     sb.heading = Math.PI;
@@ -127,15 +161,15 @@ export class Dome {
     for (let i = 0; i < res.rounds.length; i++) {
       const rd = res.rounds[i];
       onRound(i, res);
-      sa.lunge = 6 + rd.bidA * 0.9;
-      sb.lunge = 6 + rd.bidB * 0.9;
-      this.floats.push({ x: sa.x, y: sa.y - 70, text: String(rd.bidA), color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2 });
-      this.floats.push({ x: sb.x, y: sb.y - 70, text: String(rd.bidB), color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2 });
+      sa.lunge = 6 + rd.bidA * 0.8;
+      sb.lunge = 6 + rd.bidB * 0.8;
+      this.floats.push({ x: sa.x, y: sa.y - 64, text: String(rd.bidA), color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2, size: 18 });
+      this.floats.push({ x: sb.x, y: sb.y - 64, text: String(rd.bidB), color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2, size: 18 });
       await wait(this.reduced ? 300 : 650);
       const loser = rd.winner === 1 ? sb : rd.winner === 2 ? sa : null;
       if (loser) {
         loser.x += (loser === sa ? -1 : 1) * 10;
-        if (rd.byLegs) this.floats.push({ x: (sa.x + sb.x) / 2, y: sa.y + 90, text: "tie, more legs wins", color: "#f4f2ee", t: 1.4 });
+        if (rd.byLegs) this.floats.push({ x: ring.x, y: ring.y + ring.r * 0.75, text: "tie, more legs wins", color: "#f4f2ee", t: 1.4 });
       }
       this.rings = { a: rd.energyA, b: rd.energyB, maxA, maxB };
       await wait(this.reduced ? 300 : 800);
@@ -152,40 +186,53 @@ export class Dome {
     return res;
   }
 
-  /** Two parents meet, and an egg appears between them. */
+  /** Two parents meet on the breeding pad. */
   async courtship(a: number, b: number) {
     const sa = this.spiders.get(a), sb = this.spiders.get(b);
     if (!sa || !sb) return;
-    const f = this.floor();
-    sa.target = { x: f.cx - 40, y: f.cy - 10 };
-    sb.target = { x: f.cx + 40, y: f.cy - 10 };
-    await wait(this.reduced ? 200 : 1600);
+    const p = this.pad();
+    sa.target = { x: p.x - 34, y: p.y };
+    sb.target = { x: p.x + 34, y: p.y };
+    this.pairing = [sa, sb];
+    await wait(this.reduced ? 200 : 1900);
+    this.floats.push({ x: p.x, y: p.y - 50, text: "birth ticket issued", color: "#ff9f2e", t: 2 });
+    await wait(700);
     sa.target = sb.target = null;
+    this.pairing = null;
   }
+
+  // ---------------------------------------------------------------- frame
 
   private frame(t: number) {
     const dt = Math.min(0.05, (t - this.last) / 1000);
     this.last = t;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
-    this.drawFloor();
+    this.drawFloor(t);
+    this.drawSeal(t);
+    this.drawPad(t);
+    this.drawRing(t);
+    this.drawHatchery(t);
 
     const f = this.floor();
     const list = [...this.spiders.values()];
     for (const sp of list) {
-      if (sp.alpha < 1 && !this.fighting) sp.alpha = Math.min(1, sp.alpha + dt * 1.5);
+      if (sp.alpha < 1 && !this.fighting) sp.alpha = Math.min(1, sp.alpha + dt * 1.2);
       if (!sp.target) {
-        // stay on the floor: steer back toward the middle near the rim
         const nx = (sp.x - f.cx) / f.rx, ny = (sp.y - f.cy) / f.ry;
         const d = nx * nx + ny * ny;
-        if (d > 0.72) {
+        if (d > 0.6) {
           const back = Math.atan2(f.cy - sp.y, f.cx - sp.x);
           let da = back - sp.heading;
           while (da > Math.PI) da -= Math.PI * 2;
           while (da < -Math.PI) da += Math.PI * 2;
-          sp.heading += da * Math.min(1, dt * (d > 0.95 ? 6 : 2));
+          sp.heading += da * Math.min(1, dt * (d > 0.85 ? 6 : 2));
         }
-        // keep a little distance from each other
+        // keep clear of the landmarks unless sent there
+        for (const z of this.zones()) {
+          const dx = (sp.x - z.x) / z.rx, dy = (sp.y - z.y) / z.ry, dd = Math.hypot(dx, dy);
+          if (dd < 1 && dd > 0) { sp.x += (dx / dd) * (1 - dd) * z.rx * dt * 3; sp.y += (dy / dd) * (1 - dd) * z.ry * dt * 3; }
+        }
         for (const o of list) {
           if (o === sp) continue;
           const dx = sp.x - o.x, dy = sp.y - o.y, dd = Math.hypot(dx, dy);
@@ -196,74 +243,242 @@ export class Dome {
       if (sp.pose === "dance" && sp.poseT > 0) sp.heading += dt * 9;
       sp.update(this.reduced ? dt * 0.4 : dt, t);
     }
-    for (const egg of this.eggs.values()) this.drawEgg(egg, t);
     list.sort((p, q) => p.y - q.y).forEach((sp) => sp.draw(ctx));
+    this.drawTags();
     if (this.rings && this.fighting) this.drawRings();
+    this.drawMotes(dt);
     this.drawFloats(dt);
     requestAnimationFrame((tt) => this.frame(tt));
   }
 
-  private drawFloor() {
-    const ctx = this.ctx, f = this.floor();
-    // a single overhead light pooling on a dark floor
-    const g = ctx.createRadialGradient(f.cx, f.cy - f.ry * 0.15, 0, f.cx, f.cy, f.rx * 1.05);
-    g.addColorStop(0, "rgba(255,255,255,0.07)");
-    g.addColorStop(0.6, "rgba(255,255,255,0.025)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, this.w, this.h);
-    // the dome's rim, a fine machined ring
+  // ---------------------------------------------------------------- scenery
+
+  private label(text: string, x: number, y: number, a = 0.34, align: CanvasTextAlign = "center") {
+    const ctx = this.ctx;
     ctx.save();
-    ctx.strokeStyle = "rgba(244,242,238,0.09)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.ellipse(f.cx, f.cy, f.rx, f.ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([2, 10]);
-    ctx.strokeStyle = "rgba(244,242,238,0.12)";
-    ctx.beginPath();
-    ctx.ellipse(f.cx, f.cy, f.rx * 0.55, f.ry * 0.55, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.font = `500 ${this.narrow ? 10 : 11}px "Geist Mono", monospace`;
+    ctx.textAlign = align;
+    ctx.fillStyle = `rgba(244,242,238,${a})`;
+    ctx.fillText(text, x, y);
     ctx.restore();
   }
 
-  private drawEgg(e: Egg, t: number) {
-    const ctx = this.ctx;
-    const wob = Math.sin(t * 0.006 + e.wobble) * 0.12;
+  private drawFloor(t: number) {
+    const ctx = this.ctx, f = this.floor();
+    const g = ctx.createRadialGradient(f.cx, f.cy - f.ry * 0.2, 0, f.cx, f.cy, f.rx * 1.1);
+    g.addColorStop(0, "rgba(255,255,255,0.075)");
+    g.addColorStop(0.55, "rgba(255,255,255,0.025)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, this.w, this.h);
+
+    // floor plates: a faint machined grid, clipped to the dome
     ctx.save();
-    ctx.translate(e.x, e.y);
+    ctx.beginPath();
+    ctx.ellipse(f.cx, f.cy, f.rx, f.ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(244,242,238,0.035)";
+    ctx.lineWidth = 1;
+    const step = this.narrow ? 36 : 48;
+    for (let x = f.cx % step; x < this.w; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, this.h); ctx.stroke(); }
+    for (let y = f.cy % step; y < this.h; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(this.w, y); ctx.stroke(); }
+    ctx.restore();
+
+    // rim with tick marks, like the bezel of an instrument
+    ctx.save();
+    ctx.strokeStyle = "rgba(244,242,238,0.12)";
+    ctx.beginPath();
+    ctx.ellipse(f.cx, f.cy, f.rx, f.ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    const n = 120, spin = this.reduced ? 0 : t * 0.00002;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + spin, big = i % 10 === 0;
+      const c = Math.cos(a), s = Math.sin(a);
+      ctx.strokeStyle = `rgba(244,242,238,${big ? 0.28 : 0.1})`;
+      ctx.beginPath();
+      ctx.moveTo(f.cx + c * f.rx, f.cy + s * f.ry);
+      ctx.lineTo(f.cx + c * (f.rx + (big ? 10 : 5)), f.cy + s * (f.ry + (big ? 10 : 5)));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawRing(t: number) {
+    const ctx = this.ctx, r = this.ring(), live = !!this.fighting;
+    ctx.save();
+    ctx.translate(r.x, r.y);
+    ctx.scale(1, 0.62);
+    const plate = ctx.createRadialGradient(0, 0, r.r * 0.2, 0, 0, r.r);
+    plate.addColorStop(0, live ? "rgba(255,159,46,0.09)" : "rgba(244,242,238,0.035)");
+    plate.addColorStop(1, "rgba(244,242,238,0.01)");
+    ctx.fillStyle = plate;
+    ctx.beginPath(); ctx.arc(0, 0, r.r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = live ? "rgba(255,159,46,0.45)" : "rgba(244,242,238,0.14)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(0, 0, r.r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "rgba(244,242,238,0.07)";
+    ctx.beginPath(); ctx.arc(0, 0, r.r * 0.72, 0, Math.PI * 2); ctx.stroke();
+    // centre line and the two starting marks
+    ctx.setLineDash([3, 6]);
+    ctx.beginPath(); ctx.moveTo(0, -r.r); ctx.lineTo(0, r.r); ctx.stroke();
+    ctx.setLineDash([]);
+    for (const sx of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(sx * r.r * 0.62, 0, 6, 0, Math.PI * 2); ctx.stroke();
+    }
+    // five round markers along the rim
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 - 0.5 + i * 0.25;
+      ctx.fillStyle = live ? "rgba(255,159,46,0.6)" : "rgba(244,242,238,0.18)";
+      ctx.beginPath(); ctx.arc(Math.cos(a) * r.r, Math.sin(a) * r.r, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    this.label("clash ring", r.x, r.y + r.r * 0.62 + 18, live ? 0.6 : 0.3);
+    void t;
+  }
+
+  private drawPad(t: number) {
+    const ctx = this.ctx, p = this.pad(), on = !!this.pairing;
+    const R = this.narrow ? 26 : 34;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(1, 0.62);
+    ctx.strokeStyle = on ? "rgba(255,159,46,0.55)" : "rgba(244,242,238,0.14)";
+    ctx.lineWidth = 1.2;
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * R * 0.55, 0, R, 0, Math.PI * 2); ctx.stroke(); }
+    // the overlap, where a ticket is struck
+    const pulse = on ? 0.35 + Math.sin(t * 0.008) * 0.2 : 0.06;
+    ctx.fillStyle = `rgba(255,159,46,${pulse})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, R * 0.42, R * 0.82, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    this.label("breeding pad", p.x, p.y + R * 0.62 + 20, on ? 0.6 : 0.3);
+  }
+
+  private drawSeal(t: number) {
+    const ctx = this.ctx, s = this.seal();
+    const R = this.narrow ? 24 : 32;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.scale(1, 0.62);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 1.8);
+    glow.addColorStop(0, "rgba(255,159,46,0.12)");
+    glow.addColorStop(1, "rgba(255,159,46,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.8, 0, Math.PI * 2); ctx.fill();
+    // octagonal seal plate
+    ctx.strokeStyle = "rgba(244,242,238,0.22)";
+    ctx.fillStyle = "rgba(20,20,22,0.9)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const x = Math.cos(a) * R, y = Math.sin(a) * R;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    // eight bolts, one per gene, that never turn
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.fillStyle = "rgba(244,242,238,0.35)";
+      ctx.beginPath(); ctx.arc(Math.cos(a) * R * 0.72, Math.sin(a) * R * 0.72, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+    const core = 0.55 + Math.sin(t * 0.002) * 0.15;
+    ctx.fillStyle = `rgba(255,159,46,${core})`;
+    ctx.beginPath(); ctx.arc(0, 0, R * 0.22, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    this.label("p/genes, sealed", s.x, s.y + R * 0.62 + 20, 0.38);
+  }
+
+  private drawHatchery(t: number) {
+    const ctx = this.ctx, h = this.hatchery();
+    const gap = this.narrow ? 30 : 40, w = gap * POD_SLOTS + 14, hh = this.narrow ? 34 : 42;
+    ctx.save();
+    ctx.fillStyle = "rgba(14,14,15,0.85)";
+    ctx.strokeStyle = "rgba(244,242,238,0.12)";
+    roundRect(ctx, h.x - w / 2, h.y - hh / 2, w, hh, hh / 2);
+    ctx.fill(); ctx.stroke();
+    for (let i = 0; i < POD_SLOTS; i++) {
+      const p = this.podPos(i);
+      ctx.strokeStyle = "rgba(244,242,238,0.1)";
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, gap * 0.3, hh * 0.34, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    for (const egg of this.eggs.values()) this.drawEgg(egg, t);
+    const waiting = this.eggs.size;
+    this.label(waiting ? `hatchery, ${waiting} waiting for a realm` : "hatchery, empty", h.x, h.y + hh / 2 + 18, 0.3);
+  }
+
+  private drawEgg(e: Egg, t: number) {
+    const ctx = this.ctx, p = this.podPos(e.slot);
+    const s = this.narrow ? 0.75 : 1;
+    const wob = this.reduced ? 0 : Math.sin(t * 0.006 + e.wobble) * 0.1;
+    ctx.save();
+    ctx.translate(p.x, p.y);
     ctx.rotate(wob);
-    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 30);
-    halo.addColorStop(0, `hsla(${e.hue}, ${coreSat(e.hue)}%, 58%, ${0.25 + Math.sin(t * 0.004 + e.wobble) * 0.1})`);
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 26 * s);
+    halo.addColorStop(0, `hsla(${e.hue}, ${coreSat(e.hue)}%, 58%, ${0.28 + Math.sin(t * 0.004 + e.wobble) * 0.1})`);
     halo.addColorStop(1, `hsla(${e.hue}, ${coreSat(e.hue)}%, 58%, 0)`);
     ctx.fillStyle = halo;
-    ctx.fillRect(-30, -30, 60, 60);
-    const g = ctx.createRadialGradient(-3, -5, 1, 0, 0, 14);
-    g.addColorStop(0, "#5a5f68");
-    g.addColorStop(1, "#111215");
+    ctx.fillRect(-26 * s, -26 * s, 52 * s, 52 * s);
+    const g = ctx.createRadialGradient(-3 * s, -5 * s, 1, 0, 0, 14 * s);
+    g.addColorStop(0, "#6a6f78");
+    g.addColorStop(1, "#121316");
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.ellipse(0, 0, 10, 13, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `hsla(${e.hue}, ${coreSat(e.hue)}%, 64%, 0.9)`;
-    ctx.beginPath(); ctx.ellipse(0, 1, 3, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 0, 9 * s, 12 * s, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `hsla(${e.hue}, ${coreSat(e.hue)}%, 64%, 0.95)`;
+    ctx.beginPath(); ctx.ellipse(0, 1 * s, 2.6 * s, 3.6 * s, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
+  }
+
+  private drawTags() {
+    const ctx = this.ctx;
+    for (const sp of this.spiders.values()) {
+      const tag = this.tags.get(sp.id);
+      if (!tag) continue;
+      if (this.narrow && !sp.selected && !tag.mine) continue;
+      const a = sp.alpha * (sp.selected ? 0.95 : tag.mine ? 0.75 : 0.42);
+      const y = sp.y + 54 * sp.scale + 10;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.textAlign = "center";
+      ctx.font = `500 ${this.narrow ? 10 : 11.5}px Geist, sans-serif`;
+      ctx.fillStyle = tag.mine ? "#ff9f2e" : "#f4f2ee";
+      ctx.fillText(tag.name, sp.x, y);
+      ctx.font = `400 ${this.narrow ? 9 : 10}px "Geist Mono", monospace`;
+      ctx.fillStyle = "rgba(244,242,238,0.6)";
+      ctx.fillText(String(tag.rating), sp.x, y + 13);
+      ctx.restore();
+    }
   }
 
   private drawRings() {
     const ctx = this.ctx, r = this.rings!, { a, b } = this.fighting!;
     for (const [sp, val, max] of [[a, r.a, r.maxA], [b, r.b, r.maxB]] as const) {
       ctx.save();
-      ctx.lineWidth = 4;
       ctx.lineCap = "round";
       ctx.lineWidth = 3;
       ctx.strokeStyle = "rgba(244,242,238,0.1)";
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, 78 * sp.scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 70 * sp.scale, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = `hsl(${sp.hue}, ${coreSat(sp.hue)}%, 62%)`;
       ctx.shadowColor = ctx.strokeStyle;
       ctx.shadowBlur = 12;
       ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 78 * sp.scale, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(0, val)) / max);
+      ctx.arc(sp.x, sp.y, 70 * sp.scale, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(0, val)) / max);
       ctx.stroke();
       ctx.restore();
+    }
+  }
+
+  private drawMotes(dt: number) {
+    if (this.reduced) return;
+    const ctx = this.ctx, f = this.floor();
+    for (const m of this.motes) {
+      m.x += m.vx * dt; m.y += m.vy * dt; m.a += dt * 0.3;
+      if (m.y < 0) { m.y = 1; m.x = Math.random(); }
+      const x = f.cx + (m.x - 0.5) * f.rx * 1.6, y = m.y * this.h;
+      ctx.fillStyle = `rgba(255,214,160,${0.06 + Math.abs(Math.sin(m.a)) * 0.14})`;
+      ctx.fillRect(x, y, 1.4, 1.4);
     }
   }
 
@@ -273,13 +488,23 @@ export class Dome {
     for (const fl of this.floats) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, fl.t * 2);
-      ctx.font = "600 15px Geist, sans-serif";
+      ctx.font = `600 ${fl.size || 13}px Geist, sans-serif`;
       ctx.textAlign = "center";
       ctx.fillStyle = fl.color;
       ctx.fillText(fl.text, fl.x, fl.y - (1.4 - fl.t) * 14);
       ctx.restore();
     }
   }
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

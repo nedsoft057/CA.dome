@@ -118,11 +118,57 @@ function render() {
   const btn = $<HTMLButtonElement>("#connect");
   btn.textContent = state.me ? short(state.me) : state.mode === "live" ? "Connect Adena" : "Adopt a gnome";
 
-  dome.sync(state.gnomes);
+  dome.sync(state.gnomes, state.me);
+  renderCards();
+  renderLog();
   renderPool();
   renderTree();
   if (dome.selected >= 0) showInspector(dome.selected);
   if (!$("#breed").hidden) renderBreed();
+}
+
+/** Four live highlights above the dome, like the agent cards on a trading desk. */
+function renderCards() {
+  const alive = state.gnomes.filter((g) => g.alive);
+  if (!alive.length) return;
+  const champ = [...alive].sort((a, b) => b.rating - a.rating)[0];
+  const newest = [...alive].sort((a, b) => b.bornAt - a.bornAt || b.id - a.id)[0];
+  const mutant = [...state.gnomes].filter((g) => g.mutated.some(Boolean)).sort((a, b) => b.id - a.id)[0];
+  const deepest = [...alive].sort((a, b) => b.gen - a.gen || b.rating - a.rating)[0];
+  const card = (g: GnomeView | undefined, label: string, detail: string) => g
+    ? `<button class="hl" data-node="${g.id}"><canvas data-portrait="${g.id}"></canvas><div><small>${label}</small><b>${esc(g.name)}</b><span>${detail}</span></div></button>`
+    : "";
+  const muts = mutant ? mutant.mutated.map((v, i) => (v ? GeneNames[i] : "")).filter(Boolean).join(", ") : "";
+  $("#cards").innerHTML =
+    card(champ, "Champion", `${champ.rating} rating, ${champ.wins} wins`) +
+    card(newest, "Newest hatch", `gen ${newest.gen}, ${newest.parentA >= 0 ? `of ${esc(byId(newest.parentA).name)}` : "founder"}`) +
+    card(mutant, "Latest mutation", muts ? `new ${muts}` : "") +
+    card(deepest, "Deepest bloodline", `generation ${deepest.gen}`);
+  $("#cards").querySelectorAll<HTMLCanvasElement>("canvas[data-portrait]").forEach((cv) => portrait(cv, parseHex(byId(+cv.dataset.portrait!).genome)));
+}
+
+/** Recent chain events, newest first: fights and hatches with their block heights. */
+let lastTopEvent = "";
+function renderLog() {
+  type Ev = { h: number; text: string };
+  const evs: Ev[] = [];
+  for (const c of state.clashes.slice(0, 12)) {
+    const a = byId(c.a), b = byId(c.b);
+    if (!a || !b) continue;
+    const w = c.winner === c.a ? a : c.winner === c.b ? b : null;
+    evs.push({ h: c.height, text: w ? `${esc(w.name)} beat ${esc((w === a ? b : a).name)}` : `${esc(a.name)} drew ${esc(b.name)}` });
+  }
+  for (const g of state.gnomes) {
+    if (g.parentA >= 0 && g.alive) evs.push({ h: g.bornAt, text: `${esc(g.name)} hatched, gen ${g.gen}` });
+    if (!g.alive) evs.push({ h: g.ticketAt, text: `${esc(g.name)} ticket issued` });
+  }
+  evs.sort((x, y) => y.h - x.h);
+  const top = evs[0] ? evs[0].h + evs[0].text : "";
+  $("#log").innerHTML = evs.slice(0, 6).map((e, i) => `<li class="${i === 0 && top !== lastTopEvent && lastTopEvent ? "new" : ""}"><em>#${e.h}</em><b>${e.text}</b></li>`).join("");
+  lastTopEvent = top;
+  const height = Math.max(0, ...evs.map((e) => e.h));
+  const realms = state.gnomes.filter((g) => g.alive).length;
+  $("#hud").innerHTML = `<span>block <b>#${height}</b></span><span>gnome realms <b>${realms}</b></span><span>eggs <b>${state.gnomes.length - realms}</b></span>`;
 }
 
 function geneBars(g: GnomeView) {

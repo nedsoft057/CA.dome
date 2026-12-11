@@ -59,12 +59,15 @@
           <h2>The dome</h2>
           <p>Every gnome alive, walking as itself. Its genes decide its legs, its size, the way it moves and the colour of its core. Tap one.</p>
         </div>
+        <div id="cards" class="cards" aria-label="Dome highlights"></div>
         <div class="stage">
           <canvas id="dome-canvas" aria-label="Gnomes walking in the dome. Tap one to inspect it."></canvas>
           <div class="stage-bar">
             <div id="mode" class="mode"></div>
             <div id="ticker" class="ticker" aria-live="polite"></div>
           </div>
+          <ol id="log" class="log" aria-label="Recent events"></ol>
+          <div id="hud" class="hud"></div>
           <div id="inspector" class="panel inspector" hidden></div>
           <div id="fight" class="panel fight" hidden></div>
         </div>
