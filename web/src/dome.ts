@@ -22,6 +22,10 @@ export class Dome {
   spiders = new Map<number, Spider>();
   eggs = new Map<number, Egg>();
   floats: Float[] = [];
+  private tweens: { sp: Spider; x0: number; y0: number; x1: number; y1: number; t: number; d: number; ease: (k: number) => number; key?: "strike" }[] = [];
+  private sparks: { x: number; y: number; vx: number; vy: number; t: number; life: number; hot: boolean }[] = [];
+  private shake = 0;
+  private impact: { x: number; y: number; t: number } | null = null;
   tags = new Map<number, { name: string; rating: number; mine: boolean }>();
   selected = -1;
   onSelect: (id: number) => void = () => {};
@@ -135,11 +139,32 @@ export class Dome {
   }
 
   /** Walks a pair into the clash ring and replays their fight round by round. */
+  private move(sp: Spider, x: number, y: number, ms: number, ease: (k: number) => number = easeOut) {
+    this.tweens = this.tweens.filter((w) => !(w.sp === sp && !w.key));
+    this.tweens.push({ sp, x0: sp.x, y0: sp.y, x1: x, y1: y, t: 0, d: Math.max(1, ms) / 1000, ease });
+  }
+
+  private raise(sp: Spider, to: number, ms: number) {
+    this.tweens = this.tweens.filter((w) => !(w.sp === sp && w.key === "strike"));
+    this.tweens.push({ sp, x0: sp.strike, y0: 0, x1: to, y1: 0, t: 0, d: Math.max(1, ms) / 1000, ease: easeOut, key: "strike" });
+  }
+
+  private burst(x: number, y: number, n: number, power: number) {
+    if (this.reduced) n = Math.min(n, 6);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = (60 + Math.random() * 260) * power;
+      this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.7 - 30, t: 0, life: 0.25 + Math.random() * 0.45, hot: Math.random() < 0.35 });
+    }
+    this.impact = { x, y, t: 0.18 };
+    this.shake = Math.max(this.shake, this.reduced ? 0 : 3 + power * 7);
+  }
+
   async playFight(a: GnomeView, b: GnomeView, seed: string, onRound: (i: number, res: Result) => void): Promise<Result> {
     const res = replay(parseHex(a.genome), parseHex(b.genome), seed);
     const sa = this.spiders.get(a.id), sb = this.spiders.get(b.id);
     if (!sa || !sb || this.fighting) return res;
     this.fighting = { a: sa, b: sb };
+    const scaleA = sa.scale, scaleB = sb.scale;
     const ring = this.ring();
     const gap = ring.r * 0.62;
     sa.target = { x: ring.x - gap, y: ring.y };
@@ -152,28 +177,75 @@ export class Dome {
     sa.x = sa.target.x; sa.y = sa.target.y;
     sb.x = sb.target!.x; sb.y = sb.target!.y;
     sa.pose = sb.pose = "crouch";
+    // fighters step up in size so the exchange reads
+    sa.scale = scaleA * 1.4; sb.scale = scaleB * 1.4;
     sa.heading = 0;
     sb.heading = Math.PI;
     const maxA = energy(parseHex(a.genome)), maxB = energy(parseHex(b.genome));
     this.rings = { a: maxA, b: maxB, maxA, maxB };
     await wait(400);
 
+    const homeA = { x: sa.x, y: sa.y }, homeB = { x: sb.x, y: sb.y };
+    const reachA = 40 * sa.scale, reachB = 40 * sb.scale;
+    const slow = this.reduced ? 0.4 : 1;
     for (let i = 0; i < res.rounds.length; i++) {
       const rd = res.rounds[i];
+      const last = i === res.rounds.length - 1 || (i >= 2 && (rd.winner === 1 ? res.rounds.slice(0, i + 1).filter((r) => r.winner === 1).length : res.rounds.slice(0, i + 1).filter((r) => r.winner === 2).length) >= 3);
       onRound(i, res);
-      sa.lunge = 6 + rd.bidA * 0.8;
-      sb.lunge = 6 + rd.bidB * 0.8;
-      this.floats.push({ x: sa.x, y: sa.y - 64, text: String(rd.bidA), color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2, size: 18 });
-      this.floats.push({ x: sb.x, y: sb.y - 64, text: String(rd.bidB), color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.5)", t: 1.2, size: 18 });
-      await wait(this.reduced ? 300 : 650);
-      const loser = rd.winner === 1 ? sb : rd.winner === 2 ? sa : null;
-      if (loser) {
-        loser.x += (loser === sa ? -1 : 1) * 10;
-        if (rd.byLegs) this.floats.push({ x: ring.x, y: ring.y + ring.r * 0.75, text: "tie, more legs wins", color: "#f4f2ee", t: 1.4 });
+      this.floats.push({ x: ring.x, y: ring.y - ring.r * 0.95, text: `Round ${i + 1}`, color: "rgba(244,242,238,0.8)", t: 1.3, size: 16 });
+      this.floats.push({ x: homeA.x, y: homeA.y - 96, text: String(rd.bidA), color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.55)", t: 1.4, size: 20 });
+      this.floats.push({ x: homeB.x, y: homeB.y - 96, text: String(rd.bidB), color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.55)", t: 1.4, size: 20 });
+      // wind up: both rear back and lift their front legs
+      this.move(sa, homeA.x - 22, homeA.y, 260 * slow);
+      this.move(sb, homeB.x + 22, homeB.y, 260 * slow);
+      this.raise(sa, 0.6, 260 * slow); this.raise(sb, 0.6, 260 * slow);
+      await wait(300 * slow);
+      // charge into each other; harder bids hit harder
+      const power = Math.min(1.6, 0.45 + (rd.bidA + rd.bidB) / 60);
+      this.move(sa, ring.x - reachA, ring.y, 170 * slow, easeIn);
+      this.move(sb, ring.x + reachB, ring.y, 170 * slow, easeIn);
+      this.raise(sa, 1, 170 * slow); this.raise(sb, 1, 170 * slow);
+      await wait(175 * slow);
+      this.burst(ring.x, ring.y - 6, Math.round(14 + power * 18), power);
+      sa.hurt = sb.hurt = 0.5;
+      // a quick exchange of stabs at close range
+      const jabs = 2 + (rd.bidA + rd.bidB > 40 ? 1 : 0);
+      for (let j = 0; j < jabs; j++) {
+        const who = j % 2 === 0 ? sa : sb, other = who === sa ? sb : sa;
+        who.lunge = 16; this.raise(who, 1, 60);
+        await wait(110 * slow);
+        other.hurt = Math.max(other.hurt, 0.55);
+        this.burst(ring.x + (who === sa ? 8 : -8), ring.y - 4, 8, power * 0.6);
+        await wait(90 * slow);
+      }
+      // the higher bid shoves through, the loser is thrown back
+      const winSp = rd.winner === 1 ? sa : rd.winner === 2 ? sb : null;
+      const loseSp = rd.winner === 1 ? sb : rd.winner === 2 ? sa : null;
+      if (winSp && loseSp) {
+        const dir = loseSp === sa ? -1 : 1;
+        const home = loseSp === sa ? homeA : homeB;
+        winSp.lunge = 26;
+        this.move(winSp, ring.x + dir * 10, ring.y, 160 * slow);
+        this.burst(ring.x + dir * 30, ring.y - 8, Math.round(22 + power * 22), power * 1.25);
+        loseSp.hurt = 1;
+        this.raise(loseSp, 0, 120);
+        this.move(loseSp, home.x + dir * (last ? 70 : 34), home.y + (last ? 10 : 0), (last ? 520 : 380) * slow, easeOutBack);
+        this.floats.push({ x: home.x, y: home.y - 40, text: rd.byLegs ? "tie, more legs wins" : "hit", color: rd.byLegs ? "#f4f2ee" : "#ff6b6b", t: 0.9, size: 14 });
+      } else {
+        this.burst(ring.x, ring.y, 20, power);
+        this.move(sa, homeA.x - 20, homeA.y, 320 * slow, easeOutBack);
+        this.move(sb, homeB.x + 20, homeB.y, 320 * slow, easeOutBack);
       }
       this.rings = { a: rd.energyA, b: rd.energyB, maxA, maxB };
-      await wait(this.reduced ? 300 : 800);
+      await wait((last ? 650 : 480) * slow);
+      if (last) break;
+      // reset to the marks
+      this.raise(sa, 0.15, 300); this.raise(sb, 0.15, 300);
+      this.move(sa, homeA.x, homeA.y, 420 * slow);
+      this.move(sb, homeB.x, homeB.y, 420 * slow);
+      await wait(520 * slow);
     }
+    this.raise(sa, 0, 300); this.raise(sb, 0, 300);
     onRound(res.rounds.length, res);
     const winner = res.winner === 1 ? sa : res.winner === 2 ? sb : null;
     const loser = res.winner === 1 ? sb : res.winner === 2 ? sa : null;
@@ -181,6 +253,7 @@ export class Dome {
     if (winner) { winner.pose = "dance"; winner.poseT = 1.6; }
     await wait(1700);
     this.rings = null;
+    sa.scale = scaleA; sb.scale = scaleB;
     for (const sp of this.spiders.values()) { sp.alpha = 1; sp.pose = "walk"; sp.target = null; }
     this.fighting = null;
     return res;
@@ -208,6 +281,16 @@ export class Dome {
     this.last = t;
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
+    for (const w of this.tweens) {
+      w.t = Math.min(w.d, w.t + dt);
+      const k = w.ease(w.t / w.d);
+      if (w.key === "strike") w.sp.strike = w.x0 + (w.x1 - w.x0) * k;
+      else { w.sp.x = w.x0 + (w.x1 - w.x0) * k; w.sp.y = w.y0 + (w.y1 - w.y0) * k; }
+    }
+    this.tweens = this.tweens.filter((w) => w.t < w.d);
+    ctx.save();
+    if (this.shake > 0.2) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
+    this.shake *= Math.pow(0.0005, dt);
     this.drawFloor(t);
     this.drawSeal(t);
     this.drawPad(t);
@@ -246,6 +329,8 @@ export class Dome {
     list.sort((p, q) => p.y - q.y).forEach((sp) => sp.draw(ctx));
     this.drawTags();
     if (this.rings && this.fighting) this.drawRings();
+    this.drawSparks(dt);
+    ctx.restore();
     this.drawMotes(dt);
     this.drawFloats(dt);
     requestAnimationFrame((tt) => this.frame(tt));
@@ -455,19 +540,52 @@ export class Dome {
   private drawRings() {
     const ctx = this.ctx, r = this.rings!, { a, b } = this.fighting!;
     for (const [sp, val, max] of [[a, r.a, r.maxA], [b, r.b, r.maxB]] as const) {
+      const w = 74, x = sp.x - w / 2, y = sp.y - 58 * sp.scale;
+      const k = Math.max(0, val) / max;
       ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(244,242,238,0.1)";
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, 70 * sp.scale, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = `hsl(${sp.hue}, ${coreSat(sp.hue)}%, 62%)`;
-      ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, 70 * sp.scale, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.max(0, val)) / max);
-      ctx.stroke();
+      ctx.fillStyle = "rgba(244,242,238,0.12)";
+      roundRect(ctx, x, y, w, 6, 3); ctx.fill();
+      ctx.fillStyle = `hsl(${sp.hue}, ${coreSat(sp.hue)}%, 60%)`;
+      ctx.shadowColor = ctx.fillStyle as string; ctx.shadowBlur = 10;
+      if (k > 0) { roundRect(ctx, x, y, Math.max(6, w * k), 6, 3); ctx.fill(); }
+      ctx.shadowBlur = 0;
+      ctx.font = '500 11px "Geist Mono", monospace'; ctx.textAlign = "center"; ctx.fillStyle = "rgba(244,242,238,0.7)";
+      ctx.fillText(`${Math.max(0, val)} energy`, sp.x, y + 20);
       ctx.restore();
     }
+  }
+
+  private drawSparks(dt: number) {
+    const ctx = this.ctx;
+    if (this.impact) {
+      const im = this.impact;
+      im.t -= dt;
+      if (im.t <= 0) this.impact = null;
+      else {
+        const k = im.t / 0.18, r = 70 * (1.4 - k);
+        const g = ctx.createRadialGradient(im.x, im.y, 0, im.x, im.y, r);
+        g.addColorStop(0, `rgba(255,236,200,${0.85 * k})`);
+        g.addColorStop(0.35, `rgba(255,159,46,${0.45 * k})`);
+        g.addColorStop(1, "rgba(255,159,46,0)");
+        ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(im.x, im.y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+    }
+    if (!this.sparks.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    this.sparks = this.sparks.filter((p) => (p.t += dt) < p.life);
+    for (const p of this.sparks) {
+      const k = 1 - p.t / p.life;
+      p.vx *= Math.pow(0.08, dt); p.vy = p.vy * Math.pow(0.08, dt) + 260 * dt;
+      const x0 = p.x, y0 = p.y;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      ctx.strokeStyle = p.hot ? `rgba(255,244,220,${k})` : `rgba(255,${140 + Math.round(60 * k)},40,${k})`;
+      ctx.lineWidth = p.hot ? 2.2 : 1.6;
+      ctx.beginPath(); ctx.moveTo(x0 - p.vx * 0.03, y0 - p.vy * 0.03); ctx.lineTo(p.x, p.y); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawMotes(dt: number) {
@@ -508,3 +626,6 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const easeOut = (k: number) => 1 - Math.pow(1 - k, 3);
+const easeIn = (k: number) => k * k * k;
+const easeOutBack = (k: number) => { const c = 1.6; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };

@@ -90,6 +90,10 @@ export class Spider {
   pose: "walk" | "crouch" | "flip" | "dance" = "walk";
   poseT = 0;
   lunge = 0;
+  /** 0..1, front legs raised and stabbing forward */
+  strike = 0;
+  /** 0..1, white-hot flash when hit */
+  hurt = 0;
   selected = false;
   alpha = 1;
   glow = 1;
@@ -172,6 +176,7 @@ export class Spider {
     }
     if (this.poseT > 0) this.poseT = Math.max(0, this.poseT - dt);
     this.lunge *= Math.pow(0.02, dt);
+    this.hurt *= Math.pow(0.004, dt);
     this.glow = 0.82 + Math.sin(time * 0.003 + this.wanderPhase) * 0.18;
     this.stepLegs(dt);
   }
@@ -235,6 +240,13 @@ export class Spider {
     ctx.rotate(this.heading);
     const w = BODY_LEN * k, h = (BODY_LEN * SPRITE_H / SPRITE_W) * k;
     if (spr) ctx.drawImage(spr, -w / 2, -h / 2, w, h);
+    if (spr && this.hurt > 0.02) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = Math.min(1, this.hurt) * 0.85;
+      ctx.drawImage(spr, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
     // the core breathes
     ctx.globalCompositeOperation = "lighter";
     const cg = ctx.createRadialGradient(-w * 0.2, 0, 0, -w * 0.2, 0, h * 0.42);
@@ -263,8 +275,15 @@ export class Spider {
     const k = this.scale;
     const hip = this.toWorld(leg.socket);
     let foot = leg.foot;
+    let lift = leg.t < 1 ? Math.sin(leg.t * Math.PI) * 6 * k : 0;
+    if (this.strike > 0.01 && (leg.socket.x === SOCKETS_X[0] || leg.socket.x === SOCKETS_X[1])) {
+      const front = leg.socket.x === SOCKETS_X[0];
+      const aim = this.toWorld({ x: leg.socket.x + (front ? 70 : 34), y: leg.side * (front ? 16 : 40) });
+      const s = this.strike * (front ? 1 : 0.55);
+      foot = { x: foot.x + (aim.x - foot.x) * s, y: foot.y + (aim.y - foot.y) * s };
+      lift += this.strike * (front ? 14 : 6) * k;
+    }
     if (flip > 0) foot = { x: hip.x + (foot.x - hip.x) * (1 - flip * 0.6), y: hip.y + (foot.y - hip.y) * (1 - flip * 0.6) };
-    const lift = leg.t < 1 ? Math.sin(leg.t * Math.PI) * 6 * k : 0;
     const knee = ik(hip, foot, 30 * k, 36 * k, leg.side, lift);
     const tip = { x: foot.x, y: foot.y - lift * 0.3 };
     segment(ctx, hip, knee, 4.6 * k, 3.4 * k);
