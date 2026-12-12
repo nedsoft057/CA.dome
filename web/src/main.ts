@@ -20,6 +20,7 @@ const state = {
   filter: "all",
   attacker: -1, // set when choosing a rival
   busy: false,
+  source: "rpc" as "rpc" | "gnoweb",
 };
 let sim: SimArena | null = null;
 
@@ -47,10 +48,12 @@ function toast(msg: string, err = false) {
 
 async function load() {
   if (state.mode === "live") {
-    const [gnomes, clashes, stats] = await Promise.all([chain.loadGnomes(), chain.loadClashes(40), chain.loadStats()]);
-    state.gnomes = gnomes;
-    state.clashes = clashes;
-    state.stats = stats;
+    const snap = await chain.loadDome();
+    state.gnomes = snap.gnomes;
+    // the fight log only comes through the RPC; keep the last one we saw
+    if (snap.source === "rpc" || !state.clashes.length) state.clashes = snap.clashes;
+    state.stats = snap.stats;
+    state.source = snap.source;
   } else {
     state.gnomes = sim!.gnomes.map((g) => ({ ...g }));
     state.clashes = [...sim!.clashes].reverse().slice(0, 40);
@@ -124,7 +127,9 @@ function render() {
   const mode = $("#mode");
   mode.className = `mode ${state.mode}`;
   mode.innerHTML = state.mode === "live"
-    ? `<i></i>Live on ${esc(chain.CONFIG.chainId)}`
+    ? state.source === "gnoweb"
+      ? `<i></i>Live on ${esc(chain.CONFIG.chainId)}, read through gnoweb while the public RPC is down`
+      : `<i></i>Live on ${esc(chain.CONFIG.chainId)}`
     : `<i></i>Preview dome, chain rules running in your browser`;
   $("#kicker").textContent = state.mode === "live" ? `Live on Gno.land, ${chain.CONFIG.chainId}` : "Gnome Tavern build, Gno.land";
 
@@ -186,13 +191,14 @@ function renderLog() {
     if (g.parentA >= 0 && g.alive) evs.push({ h: g.bornAt, text: `${esc(g.name)} hatched, gen ${g.gen}` });
     if (!g.alive) evs.push({ h: g.ticketAt, text: `${esc(g.name)} ticket issued` });
   }
+  evs.splice(0, evs.length, ...evs.filter((e) => e.h > 0));
   evs.sort((x, y) => y.h - x.h);
   const top = evs[0] ? evs[0].h + evs[0].text : "";
   $("#log").innerHTML = evs.slice(0, 6).map((e, i) => `<li class="${i === 0 && top !== lastTopEvent && lastTopEvent ? "new" : ""}"><em>#${e.h}</em><b>${e.text}</b></li>`).join("");
   lastTopEvent = top;
   const height = Math.max(0, ...evs.map((e) => e.h));
   const realms = state.gnomes.filter((g) => g.alive).length;
-  $("#hud").innerHTML = `<span>block <b>#${height}</b></span><span>gnome realms <b>${realms}</b></span><span>eggs <b>${state.gnomes.length - realms}</b></span>`;
+  $("#hud").innerHTML = `<span>block <b>${height ? "#" + height : "–"}</b></span><span>gnome realms <b>${realms}</b></span><span>eggs <b>${state.gnomes.length - realms}</b></span>`;
 }
 
 function geneBars(g: GnomeView) {

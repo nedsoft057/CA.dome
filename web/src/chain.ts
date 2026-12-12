@@ -102,6 +102,25 @@ export async function loadGnomes(): Promise<GnomeView[]> {
   return out;
 }
 
+export interface DomeSnapshot { source: "rpc" | "gnoweb"; at: number; stats: Stats; gnomes: GnomeView[]; clashes: ClashView[] }
+
+/**
+ * The whole dome in one read. On the deployed site this goes through
+ * /api/dome, which reads the chain through the RPC or, when the public RPC is
+ * down, through gnoweb. In local dev (no /api) it talks to the RPC directly.
+ */
+export async function loadDome(): Promise<DomeSnapshot> {
+  try {
+    const res = await fetch("/api/dome", { cache: "no-store" });
+    if (res.ok && (res.headers.get("content-type") || "").includes("json")) return await res.json();
+    if (res.status === 503) throw new Error("Gno.land is not answering right now");
+  } catch (e) {
+    if (String(e).includes("not answering")) throw e;
+  }
+  const [gnomes, clashes, stats] = await Promise.all([loadGnomes(), loadClashes(40), loadStats()]);
+  return { source: "rpc", at: Date.now(), stats, gnomes, clashes };
+}
+
 export const loadClashes = async (n = 40): Promise<ClashView[]> => JSON.parse(await qeval(`ClashesJSON(${n})`));
 export const loadStats = async (): Promise<Stats> => JSON.parse(await qeval(`StatsJSON()`));
 
@@ -117,10 +136,19 @@ export function hasAdena() {
   return typeof window !== "undefined" && !!window.adena;
 }
 
+export const isPhone = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
+  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
 export async function connect(): Promise<string> {
-  if (!window.adena) throw new Error("Adena is not installed. Get it at adena.app, then reload.");
-  await window.adena.AddEstablish("Gnodome");
-  const acc = await window.adena.GetAccount();
+  if (!window.adena) {
+    throw new Error(isPhone()
+      ? "Adena is a desktop browser extension, so fighting and breeding need a laptop. Watching works anywhere."
+      : "Install the Adena extension from adena.app, then reload this page.");
+  }
+  await withTimeout(window.adena.AddEstablish("Gnodome"), 60_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
+  const acc = await withTimeout<any>(window.adena.GetAccount(), 20_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
   if (acc.status !== "success") throw new Error(acc.message || "Could not read your Adena account");
   try {
     if (acc.data.chainId && acc.data.chainId !== CONFIG.chainId) {
