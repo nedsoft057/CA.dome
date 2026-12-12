@@ -143,9 +143,7 @@ const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
 
 export async function connect(): Promise<string> {
   if (!window.adena) {
-    throw new Error(isPhone()
-      ? "Adena is a desktop browser extension, so fighting and breeding need a laptop. Watching works anywhere."
-      : "Install the Adena extension from adena.app, then reload this page.");
+    throw new Error(isPhone() ? "PHONE" : "Install the Adena extension from adena.app, then reload this page.");
   }
   await withTimeout(window.adena.AddEstablish("Gnodome"), 60_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
   const acc = await withTimeout<any>(window.adena.GetAccount(), 20_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
@@ -173,6 +171,7 @@ export async function call(caller: string, func: string, args: (string | number)
       value: {
         caller,
         send: sendUgnot ? `${sendUgnot}ugnot` : "",
+        max_deposit: "",
         pkg_path: CONFIG.arena,
         func,
         args: args.map(String),
@@ -184,7 +183,7 @@ export async function call(caller: string, func: string, args: (string | number)
 export async function addPackage(creator: string, path: string, files: { name: string; body: string }[]) {
   const name = path.split("/").pop()!;
   return doContract(
-    [{ type: "/vm.m_addpkg", value: { creator, deposit: "", package: { name, path, files } } }],
+    [{ type: "/vm.m_addpkg", value: { creator, send: "", max_deposit: "", package: { name, path, files } } }],
     50_000_000,
   );
 }

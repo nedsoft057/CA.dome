@@ -145,7 +145,7 @@ function render() {
   }
 
   const btn = $<HTMLButtonElement>("#connect");
-  btn.textContent = state.me ? short(state.me) : state.mode === "live" ? "Connect Adena" : "Adopt a gnome";
+  btn.textContent = state.me ? short(state.me) : state.mode !== "live" ? "Adopt a gnome" : !chain.hasAdena() && chain.isPhone() ? "Play on desktop" : "Connect Adena";
 
   dome.sync(state.gnomes, state.me);
   renderCards();
@@ -358,9 +358,24 @@ async function ensureMe(): Promise<boolean> {
     render();
     return true;
   } catch (e: any) {
-    toast(e.message || String(e), true);
+    if (e.message === "PHONE") openPhoneSheet();
+    else toast(e.message || String(e), true);
     return false;
   }
+}
+
+/** On phones there is no Adena, so explain once and make the link easy to move to a laptop. */
+function openPhoneSheet() {
+  const sheet = $("#phone-sheet");
+  sheet.hidden = false;
+  sheet.innerHTML = `<button class="close" aria-label="Close" data-close-sheet>×</button>
+    <h3>Play from a laptop</h3>
+    <p>Fighting and breeding are signed with Adena, Gno.land's wallet. It's a browser extension, so it only runs in Chrome, Brave or Firefox on a computer.</p>
+    <p>Everything else works here: watch the dome, follow the ladder, read every gnome's genes.</p>
+    <div class="row">
+      <button class="btn btn-amber" data-copy-link>Copy the link</button>
+      <a class="btn btn-line" href="https://adena.app" target="_blank" rel="noopener">About Adena</a>
+    </div>`;
 }
 
 // ------------------------------------------------------------------ fighting
@@ -556,7 +571,7 @@ async function doHatch(id: number) {
 // ------------------------------------------------------------------ events
 
 document.addEventListener("click", async (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pick],[data-fight],[data-fight-rival],[data-cancel-fight],[data-breed],[data-hatch],[data-close-breed],[data-filter],[data-node],[data-card]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-close-sheet],[data-copy-link],[data-pick],[data-fight],[data-fight-rival],[data-cancel-fight],[data-breed],[data-hatch],[data-close-breed],[data-filter],[data-node],[data-card]");
   if (!el) return;
   const d = el.dataset;
   if (d.pick) return togglePick(+d.pick);
@@ -571,6 +586,11 @@ document.addEventListener("click", async (e) => {
   if ("cancelFight" in d) { state.attacker = -1; return renderPool(); }
   if ("breed" in d) return doBreed();
   if (d.hatch) return doHatch(+d.hatch);
+  if ("closeSheet" in d) { $("#phone-sheet").hidden = true; return; }
+  if ("copyLink" in d) {
+    try { await navigator.clipboard.writeText(location.origin); el.textContent = "Link copied"; } catch { el.textContent = location.host; }
+    return;
+  }
   if ("closeBreed" in d) {
     $("#breed").hidden = true;
     state.picks = [];
