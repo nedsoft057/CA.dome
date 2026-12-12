@@ -8,6 +8,7 @@ import { Spider, coreHue, coreSat } from "./spider";
 import { parseHex, type Result } from "./genes";
 import { clashWith, maxEnergy, ZERO, type Stats } from "./combat";
 import { fightMoves, MoveName, type Move } from "./moves";
+import { FightScene } from "./fight";
 import type { GnomeView } from "./chain";
 
 interface Egg { id: number; slot: number; hue: number; wobble: number; crack: number }
@@ -332,112 +333,15 @@ export class Dome {
   }
 
   async playFight(a: GnomeView, b: GnomeView, seed: string, onRound: (i: number, res: Result) => void, statsA: Stats = ZERO, statsB: Stats = ZERO): Promise<Result> {
-    const ga = parseHex(a.genome), gb = parseHex(b.genome);
-    const res = clashWith(ga, gb, statsA, statsB, seed);
+    const res = clashWith(parseHex(a.genome), parseHex(b.genome), statsA, statsB, seed);
+    const host = this.canvas.parentElement;
+    if (!host || this.fighting) return res;
     const sa = this.spiders.get(a.id), sb = this.spiders.get(b.id);
-    if (!sa || !sb || this.fighting) return res;
-    this.fighting = { a: sa, b: sb };
-    const scaleA = sa.scale, scaleB = sb.scale;
-    const ring = this.ring();
-    const gap = ring.r * 0.62;
-    sa.target = { x: ring.x - gap, y: ring.y };
-    sb.target = { x: ring.x + gap, y: ring.y };
-    for (const sp of this.spiders.values()) if (sp !== sa && sp !== sb) sp.alpha = 0.16;
-    this.cam.to = this.reduced ? 1 : 1.32;
-    for (let i = 0; i < 24; i++) {
-      await wait(this.reduced ? 10 : 80);
-      if (Math.hypot(sa.x - sa.target.x, sa.y - sa.target.y) < 6 && Math.hypot(sb.x - sb.target!.x, sb.y - sb.target!.y) < 6) break;
-    }
-    sa.x = sa.target.x; sa.y = sa.target.y;
-    sb.x = sb.target!.x; sb.y = sb.target!.y;
-    sa.pose = sb.pose = "crouch";
-    sa.scale = scaleA * 1.3; sb.scale = scaleB * 1.3;
-    sa.heading = 0;
-    sb.heading = Math.PI;
-    const maxA = maxEnergy(ga, statsA), maxB = maxEnergy(gb, statsB);
-    this.hud = { a, b, sa: statsA, sb: statsB, maxA, maxB, hpA: maxA, hpB: maxB, lagA: maxA, lagB: maxB, winsA: 0, winsB: 0, round: 0, bidA: null, bidB: null, combo: null, show: 0 };
-    await this.aw(500);
-
-    const homeA = { x: sa.x, y: sa.y }, homeB = { x: sb.x, y: sb.y };
-    const reachA = 40 * sa.scale, reachB = 40 * sb.scale;
-    const slow = this.reduced ? 0.4 : 1;
-    const moves = fightMoves(ga, gb, seed, res);
-    let winsA = 0, winsB = 0;
-    for (let i = 0; i < res.rounds.length; i++) {
-      const rd = res.rounds[i];
-      const last = i === res.rounds.length - 1 || (rd.winner === 1 && winsA === 2) || (rd.winner === 2 && winsB === 2);
-      onRound(i, res);
-      const hud = this.hud!;
-      hud.round = i + 1; hud.bidA = hud.bidB = null; hud.combo = null;
-      this.say(last && i === 4 ? "FINAL ROUND" : `ROUND ${i + 1}`, "#f4f2ee", 0.95, 1);
-      await this.aw(1000 * slow);
-      this.say("FIGHT!", "#ff9f2e", 0.6, 1.25);
-      await this.aw(380 * slow);
-      hud.bidA = rd.bidA; hud.bidB = rd.bidB;
-      const power = Math.min(1.6, 0.45 + (rd.bidA + rd.bidB) / 60);
-      const mv = moves[i];
-      const winSp = rd.winner === 1 ? sa : rd.winner === 2 ? sb : null;
-      const loseSp = rd.winner === 1 ? sb : rd.winner === 2 ? sa : null;
-      if (winSp && loseSp) {
-        const wMove = winSp === sa ? mv.a : mv.b, lMove = winSp === sa ? mv.b : mv.a;
-        const wMirror = winSp === sa ? mv.mirrorA : mv.mirrorB, lMirror = winSp === sa ? mv.mirrorB : mv.mirrorA;
-        const shield = winSp === sa ? mv.shieldA : mv.shieldB;
-        this.callout(loseSp, (lMirror ? "mirror: " : "") + MoveName[lMove]);
-        await this.attack(loseSp, winSp, lMove, false, shield, power, ring);
-        await this.aw(260 * slow);
-        this.callout(winSp, (wMirror ? "mirror: " : "") + MoveName[wMove], "#ff9f2e");
-        const ko = last && res.winner !== 0;
-        if (ko && !this.reduced) this.timeScale = 0.3; // the final blow lands in slow motion
-        await this.attack(winSp, loseSp, wMove, true, false, power, ring);
-        if (ko) { this.flash = 1; this.shake = Math.max(this.shake, 18); }
-        const dir = loseSp === sa ? -1 : 1;
-        const home = loseSp === sa ? homeA : homeB;
-        loseSp.hurt = 1;
-        this.raise(loseSp, 0, 120);
-        this.move(loseSp, home.x + dir * (last ? 80 : 30), home.y + (last ? 12 : 0), (last ? 700 : 380) * slow, easeOutBack);
-        if (rd.byLegs) this.floats.push({ x: ring.x, y: ring.y + ring.r * 0.75, text: "tie, more legs wins", color: "#f4f2ee", t: 1.4 });
-      } else {
-        this.callout(sa, MoveName[mv.a]); this.callout(sb, MoveName[mv.b]);
-        this.move(sa, ring.x - reachA, ring.y, 170 * slow, easeIn);
-        this.move(sb, ring.x + reachB, ring.y, 170 * slow, easeIn);
-        await this.aw(175 * slow);
-        this.burst(ring.x, ring.y, 24, power);
-        this.move(sa, homeA.x - 20, homeA.y, 320 * slow, easeOutBack);
-        this.move(sb, homeB.x + 20, homeB.y, 320 * slow, easeOutBack);
-      }
-      if (rd.winner === 1) winsA++; else if (rd.winner === 2) winsB++;
-      hud.hpA = rd.energyA; hud.hpB = rd.energyB; hud.winsA = winsA; hud.winsB = winsB;
-      await this.aw((last ? 700 : 700) * slow);
-      if (last) break;
-      this.raise(sa, 0.15, 300); this.raise(sb, 0.15, 300);
-      sa.z = sb.z = 0; sa.alpha = sb.alpha = 1;
-      this.move(sa, homeA.x, homeA.y, 460 * slow);
-      this.move(sb, homeB.x, homeB.y, 460 * slow);
-      await this.aw(480 * slow);
-      sa.heading = 0; sb.heading = Math.PI;
-      await this.aw(160 * slow);
-    }
-    this.timeScale = 1;
-    this.raise(sa, 0, 300); this.raise(sb, 0, 300);
-    const winner = res.winner === 1 ? sa : res.winner === 2 ? sb : null;
-    const loser = res.winner === 1 ? sb : res.winner === 2 ? sa : null;
-    const wv = res.winner === 1 ? a : res.winner === 2 ? b : null;
-    if (loser) { loser.pose = "flip"; loser.poseT = 2.4; }
-    if (wv) {
-      this.say("K.O.", "#ff6b6b", 1.1, 1.6);
-      await wait(1150);
-      const perfect = (res.winner === 1 ? res.winsB : res.winsA) === 0;
-      this.say(`${wv.name.toUpperCase()} WINS`, "#ff9f2e", 2.2, 1.05, perfect ? "PERFECT" : `${Math.max(res.winsA, res.winsB)}-${Math.min(res.winsA, res.winsB)}`);
-      if (winner) { winner.pose = "dance"; winner.poseT = 1.8; }
-    } else {
-      this.say("DRAW", "#f4f2ee", 1.8, 1.3);
-    }
+    this.fighting = sa && sb ? { a: sa, b: sb } : null;
+    // the dome cuts to the arena floor, side-on
+    const scene = new FightScene(host);
+    await scene.play(a, b, seed, res, statsA, statsB, (i) => onRound(i, res));
     onRound(res.rounds.length, res);
-    await wait(2300);
-    this.hud = null;
-    this.cam.to = 1;
-    sa.scale = scaleA; sb.scale = scaleB;
-    for (const sp of this.spiders.values()) { sp.alpha = 1; sp.pose = "walk"; sp.target = null; }
     this.fighting = null;
     return res;
   }

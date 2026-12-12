@@ -315,3 +315,5 @@ main > section:not(.hero) { padding: 0 20px; }
 /* during a fight the dome HUD takes over the stage */
 .stage .stage-bar, .stage .log, .stage .hud { transition: opacity .3s; }
 .stage.fighting .stage-bar, .stage.fighting .log, .stage.fighting .hud, .stage.fighting .inspector { opacity: 0; pointer-events: none; }
+
+.fight-scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; border-radius: inherit; display: block; }
