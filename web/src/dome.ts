@@ -156,7 +156,10 @@ export class Dome {
   }
 
   private callout(sp: Spider, text: string, color = "#ffd08a") {
-    this.floats.push({ x: sp.x, y: sp.y + 92 * (sp.scale / 1.4), text, color, t: 1.1, size: 17 });
+    let y = sp.y + 92 * (sp.scale / 1.4);
+    // don't print on top of a label that is still showing
+    while (this.floats.some((f) => Math.abs(f.x - sp.x) < 130 && Math.abs(f.y - y) < 20 && f.t > 0.2)) y += 24;
+    this.floats.push({ x: sp.x, y, text, color, t: 1.1, size: 17 });
   }
 
   /** one gnome throws its move at the other. landed: it wins the round. */
