@@ -159,6 +159,10 @@ main > section:not(.hero) { padding: 0 20px; }
 .log li em { font-style: normal; color: rgba(244, 242, 238, 0.28); }
 .log li b { font-weight: 400; color: var(--dim); }
 .log li.new b { color: var(--amber); }
+.log li.fight { cursor: pointer; pointer-events: auto; grid-template-columns: 58px 1fr auto; border-radius: 6px; }
+.log li.fight i { font-style: normal; font-size: 11px; color: var(--amber); opacity: 0; transition: opacity .2s; }
+.log li.fight:hover b, .log li.fight:focus-visible b { color: var(--ink); }
+.log li.fight:hover i { opacity: 1; }
 .hud {
   position: absolute; right: 20px; bottom: 16px; display: flex; gap: 18px; font-family: var(--mono); font-size: 11.5px;
   color: var(--faint); pointer-events: none;

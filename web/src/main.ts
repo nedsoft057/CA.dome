@@ -179,13 +179,13 @@ function renderCards() {
 /** Recent chain events, newest first: fights and hatches with their block heights. */
 let lastTopEvent = "";
 function renderLog() {
-  type Ev = { h: number; text: string };
+  type Ev = { h: number; text: string; clash?: number };
   const evs: Ev[] = [];
   for (const c of state.clashes.slice(0, 12)) {
     const a = byId(c.a), b = byId(c.b);
     if (!a || !b) continue;
     const w = c.winner === c.a ? a : c.winner === c.b ? b : null;
-    evs.push({ h: c.height, text: w ? `${esc(w.name)} beat ${esc((w === a ? b : a).name)}` : `${esc(a.name)} drew ${esc(b.name)}` });
+    evs.push({ clash: c.id, h: c.height, text: w ? `${esc(w.name)} beat ${esc((w === a ? b : a).name)}` : `${esc(a.name)} drew ${esc(b.name)}` });
   }
   for (const g of state.gnomes) {
     if (g.parentA >= 0 && g.alive) evs.push({ h: g.bornAt, text: `${esc(g.name)} hatched, gen ${g.gen}` });
@@ -194,7 +194,7 @@ function renderLog() {
   evs.splice(0, evs.length, ...evs.filter((e) => e.h > 0));
   evs.sort((x, y) => y.h - x.h);
   const top = evs[0] ? evs[0].h + evs[0].text : "";
-  $("#log").innerHTML = evs.slice(0, 6).map((e, i) => `<li class="${i === 0 && top !== lastTopEvent && lastTopEvent ? "new" : ""}"><em>#${e.h}</em><b>${e.text}</b></li>`).join("");
+  $("#log").innerHTML = evs.slice(0, 6).map((e, i) => `<li class="${i === 0 && top !== lastTopEvent && lastTopEvent ? "new" : ""}${e.clash ? " fight" : ""}" ${e.clash ? `data-replay="${e.clash}" title="Replay this fight"` : ""}><em>#${e.h}</em><b>${e.text}</b>${e.clash ? `<i>replay</i>` : ""}</li>`).join("");
   lastTopEvent = top;
   const height = Math.max(0, ...evs.map((e) => e.h));
   const realms = state.gnomes.filter((g) => g.alive).length;
@@ -571,9 +571,17 @@ async function doHatch(id: number) {
 // ------------------------------------------------------------------ events
 
 document.addEventListener("click", async (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-close-sheet],[data-copy-link],[data-pick],[data-fight],[data-fight-rival],[data-cancel-fight],[data-breed],[data-hatch],[data-close-breed],[data-filter],[data-node],[data-card]");
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-replay],[data-close-sheet],[data-copy-link],[data-pick],[data-fight],[data-fight-rival],[data-cancel-fight],[data-breed],[data-hatch],[data-close-breed],[data-filter],[data-node],[data-card]");
   if (!el) return;
   const d = el.dataset;
+  if (d.replay) {
+    const c = state.clashes.find((x) => x.id === +d.replay!);
+    if (!c || state.busy) return;
+    state.busy = true;
+    document.getElementById("dome")!.scrollIntoView({ behavior: "smooth", block: "center" });
+    try { await replayFight(byId(c.a), byId(c.b), c.seed); } finally { state.busy = false; }
+    return;
+  }
   if (d.pick) return togglePick(+d.pick);
   if (d.fight) {
     if (!(await ensureMe())) return;
