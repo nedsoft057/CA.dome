@@ -35,6 +35,10 @@ export interface GnomeView {
   bornAt: number;
   lastClash: number;
   lastBreed: number;
+  /** earned in fights, never inherited */
+  stamina?: number;
+  recovery?: number;
+  power?: number;
 }
 
 export interface ClashView {
@@ -47,6 +51,9 @@ export interface ClashView {
   deltaB: number;
   height: number;
   viaRealm: boolean;
+  /** what each side had earned going in */
+  statsA?: { stamina: number; recovery: number; power: number };
+  statsB?: { stamina: number; recovery: number; power: number };
 }
 
 export interface Stats {

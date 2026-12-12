@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gno.land/p/gnodome/combat"
 	"gno.land/p/gnodome/genes"
 )
 
@@ -80,6 +81,8 @@ type ClashRecord struct {
 	DeltaB   int
 	Height   int64
 	ViaRealm bool // started by the gnome's own realm rather than its owner
+	// what each side had earned going in, so the fight replays exactly
+	StatsA, StatsB combat.Stats
 }
 
 // State is kept in fixed pages of 32 entries. Adding a gnome or a fight only
@@ -248,9 +251,10 @@ func clash(a, b int, viaRealm bool) int {
 
 	clashSeq++
 	seed := strconv.FormatInt(now, 10) + ":" + strconv.Itoa(clashSeq)
-	res := genes.Clash(ga.Genome, gb.Genome, seed)
+	sa, sb := statsOf(ga), statsOf(gb)
+	res := combat.Clash(ga.Genome, gb.Genome, sa, sb, seed)
 
-	rec := &ClashRecord{ID: clashSeq, A: a, B: b, Seed: seed, Winner: NoParent, Height: now, ViaRealm: viaRealm}
+	rec := &ClashRecord{ID: clashSeq, A: a, B: b, Seed: seed, Winner: NoParent, Height: now, ViaRealm: viaRealm, StatsA: sa, StatsB: sb}
 	switch res.Winner {
 	case 1:
 		rec.Winner = a
@@ -273,6 +277,10 @@ func clash(a, b int, viaRealm bool) int {
 	pushClash(rec)
 	return rec.ID
 }
+
+// statsOf is what a gnome has built by fighting. Every clash trains it,
+// win or lose. Children start from zero.
+func statsOf(g *Gnome) combat.Stats { return combat.StatsFor(g.Wins+g.Losses+g.Draws, g.Wins) }
 
 // swing is the rating change for a win: 16 points, more for an upset, fewer
 // for beating a much weaker gnome.
@@ -321,7 +329,7 @@ func newTicket(name string, g genes.Genome, gen, a, b int, owner address) *Gnome
 }
 
 func pathFor(owner address, id int) string {
-	return runtime.ChainDomain() + "/r/" + owner.String() + "/gnodome" + strconv.Itoa(id)
+	return runtime.ChainDomain() + "/r/" + owner.String() + "/gnome" + strconv.Itoa(id)
 }
 
 func mustGnome(id int) *Gnome {

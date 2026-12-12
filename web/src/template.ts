@@ -2,6 +2,7 @@
 // gno/templates/gnome.gno.tmpl.
 
 export function gnomeFiles(id: number, path: string, arena: string) {
+  const pkg = path.split("/").pop()!;
   const body = `// Gnome realm for Gnodome. One of these is deployed for every gnome.
 //
 // It does three things:
@@ -10,7 +11,7 @@ export function gnomeFiles(id: number, path: string, arena: string) {
 //   - it shows its own page on gnoweb
 //   - its owner can tell it to pick a fight, and the realm attacks on its own
 //     behalf, as itself
-package gnodome${id}
+package ${pkg}
 
 import arena "${arena}"
 
@@ -33,7 +34,7 @@ func Render(path string) string {
 }
 `;
   return [
-    { name: `gnodome${id}.gno`, body },
+    { name: `${pkg}.gno`, body },
     { name: "gnomod.toml", body: `module = "${path}"\ngno = "0.9"\n` },
   ];
 }

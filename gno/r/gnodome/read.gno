@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gno.land/p/gnodome/combat"
 	"gno.land/p/gnodome/genes"
 )
 
@@ -107,6 +108,10 @@ func writeGnome(sb *strings.Builder, g *Gnome) {
 	sb.WriteString(`,"wins":` + strconv.Itoa(g.Wins))
 	sb.WriteString(`,"losses":` + strconv.Itoa(g.Losses))
 	sb.WriteString(`,"draws":` + strconv.Itoa(g.Draws))
+	st := statsOf(g)
+	sb.WriteString(`,"stamina":` + strconv.Itoa(st.Stamina))
+	sb.WriteString(`,"recovery":` + strconv.Itoa(st.Recovery))
+	sb.WriteString(`,"power":` + strconv.Itoa(st.Power))
 	sb.WriteString(`,"children":` + strconv.Itoa(g.Children))
 	sb.WriteString(`,"earned":` + strconv.FormatInt(g.Earned, 10))
 	sb.WriteString(`,"ticketAt":` + strconv.FormatInt(g.TicketAt, 10))
@@ -126,8 +131,10 @@ func writeClash(sb *strings.Builder, c *ClashRecord, rounds bool) {
 	sb.WriteString(`,"deltaB":` + strconv.Itoa(c.DeltaB))
 	sb.WriteString(`,"height":` + strconv.FormatInt(c.Height, 10))
 	sb.WriteString(`,"viaRealm":` + strconv.FormatBool(c.ViaRealm))
+	sb.WriteString(`,"statsA":` + statsJSON(c.StatsA))
+	sb.WriteString(`,"statsB":` + statsJSON(c.StatsB))
 	if rounds {
-		res := genes.Clash(gnomeAt(c.A).Genome, gnomeAt(c.B).Genome, c.Seed)
+		res := combat.Clash(gnomeAt(c.A).Genome, gnomeAt(c.B).Genome, c.StatsA, c.StatsB, c.Seed)
 		sb.WriteString(`,"rounds":[`)
 		for i, r := range res.Rounds {
 			if i > 0 {
@@ -140,10 +147,14 @@ func writeClash(sb *strings.Builder, c *ClashRecord, rounds bool) {
 				`,"winner":` + strconv.Itoa(r.Winner) +
 				`,"byLegs":` + strconv.FormatBool(r.ByLegs) + `}`)
 		}
-		sb.WriteString(`],"energyA":` + strconv.Itoa(gnomeAt(c.A).Genome.Energy()))
-		sb.WriteString(`,"energyB":` + strconv.Itoa(gnomeAt(c.B).Genome.Energy()))
+		sb.WriteString(`],"energyA":` + strconv.Itoa(combat.MaxEnergy(gnomeAt(c.A).Genome, c.StatsA)))
+		sb.WriteString(`,"energyB":` + strconv.Itoa(combat.MaxEnergy(gnomeAt(c.B).Genome, c.StatsB)))
 	}
 	sb.WriteString("}")
+}
+
+func statsJSON(s combat.Stats) string {
+	return `{"stamina":` + strconv.Itoa(s.Stamina) + `,"recovery":` + strconv.Itoa(s.Recovery) + `,"power":` + strconv.Itoa(s.Power) + `}`
 }
 
 func boolsJSON(b [genes.NumGenes]bool) string {
@@ -230,6 +241,9 @@ func RenderGnome(id int) string {
 	}
 	sb.WriteString("\nRating **" + strconv.Itoa(g.Rating) + "** · " + strconv.Itoa(g.Wins) + " wins · " +
 		strconv.Itoa(g.Losses) + " losses · " + strconv.Itoa(g.Children) + " children\n\n")
+	st := statsOf(g)
+	sb.WriteString("Earned in fights, not inherited: stamina **+" + strconv.Itoa(st.Stamina) + "**, recovery **+" +
+		strconv.Itoa(st.Recovery) + "**, power **+" + strconv.Itoa(st.Power) + "**\n\n")
 	sb.WriteString("Lives at `" + g.Path + "`\n")
 	return sb.String()
 }

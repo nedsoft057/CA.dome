@@ -308,3 +308,10 @@ main > section:not(.hero) { padding: 0 20px; }
   html { scroll-behavior: auto; }
   .hero-art img, .hero-core { animation: none; opacity: 1; transform: none; }
 }
+
+.earned-head { margin: 14px 0 6px; font-family: var(--mono); font-size: 11px; color: var(--faint); }
+.genes .bar.earned i { background: linear-gradient(90deg, #7fd1a8, #b8f0d2); }
+
+/* during a fight the dome HUD takes over the stage */
+.stage .stage-bar, .stage .log, .stage .hud { transition: opacity .3s; }
+.stage.fighting .stage-bar, .stage.fighting .log, .stage.fighting .hud, .stage.fighting .inspector { opacity: 0; pointer-events: none; }

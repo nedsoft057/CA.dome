@@ -4,6 +4,7 @@ import { portrait, coreColor } from "./spider";
 import { GeneNames, parseHex, type Result } from "./genes";
 import { SimArena, SIM_ME } from "./sim";
 import { gnomeFiles } from "./template";
+import { statsFor, ZERO } from "./combat";
 import * as chain from "./chain";
 import type { ClashView, GnomeView, Stats } from "./chain";
 
@@ -324,6 +325,12 @@ function renderRules() {
 
 // ------------------------------------------------------------------ inspector
 
+function statBars(g: GnomeView) {
+  const st = earned(g);
+  const row = (n: string, v: number, max: number) => `<span>${n}</span><div class="bar earned"><i style="width:${(v / max) * 100}%"></i></div><em>+${v}</em>`;
+  return `<div class="earned-head">Earned in fights, not inherited</div><div class="genes">${row("stamina", st.stamina, 40)}${row("recovery", st.recovery, 10)}${row("power", st.power, 12)}</div>`;
+}
+
 function showInspector(id: number) {
   const box = $("#inspector");
   if (id < 0 || !byId(id)) { box.hidden = true; dome.select(-1); return; }
@@ -334,6 +341,7 @@ function showInspector(id: number) {
     <h3><span class="core-dot" style="background:${coreColor(parseHex(g.genome))};box-shadow:0 0 12px ${coreColor(parseHex(g.genome))}"></span>${esc(g.name)}</h3>
     <div class="sub">${g.temper}, gen ${g.gen}, rating ${g.rating}. ${parents}. Owner ${short(g.owner)}.</div>
     ${geneBars(g)}
+    ${statBars(g)}
     <div class="row">
       <button class="btn btn-line btn-sm" data-pick="${g.id}">${state.picks.includes(g.id) ? "Picked" : "Pick as parent"}</button>
       ${mine(g) && g.alive ? `<button class="btn btn-light btn-sm" data-fight="${g.id}">Send to fight</button>` : ""}
@@ -388,6 +396,7 @@ async function startFight(attacker: number, rival: number) {
   document.getElementById("dome")!.scrollIntoView({ behavior: "smooth", block: "center" });
   try {
     let seed: string;
+    let sa = ZERO, sb = ZERO;
     if (state.mode === "sim") {
       const id = sim!.clash(attacker, rival, state.me);
       seed = sim!.clashes.find((c) => c.id === id)!.seed;
@@ -404,8 +413,10 @@ async function startFight(attacker: number, rival: number) {
       }
       if (!rec) throw new Error("The fight is on chain but the RPC hasn't caught up. It will appear in the log shortly.");
       seed = rec.seed;
+      if (rec.statsA) sa = rec.statsA;
+      if (rec.statsB) sb = rec.statsB;
     }
-    await replayFight(a, b, seed);
+    await replayFight(a, b, seed, sa, sb);
     await load();
   } catch (e: any) {
     toast(e.message || String(e), true);
@@ -414,9 +425,16 @@ async function startFight(attacker: number, rival: number) {
   }
 }
 
-async function replayFight(a: GnomeView, b: GnomeView, seed: string) {
+/** What a gnome has earned by fighting: from the chain when it says, otherwise from its record. */
+function earned(g: GnomeView) {
+  if (g.stamina !== undefined) return { stamina: g.stamina, recovery: g.recovery ?? 0, power: g.power ?? 0 };
+  return statsFor(g.wins + g.losses + g.draws, g.wins);
+}
+
+async function replayFight(a: GnomeView, b: GnomeView, seed: string, sa = ZERO, sb = ZERO) {
   const panel = $("#fight");
-  panel.hidden = false;
+  // the fight plays full screen in the dome; the scorecard shows when it's over
+  panel.hidden = true;
 
   const draw = (i: number, res: Result) => {
     const rows = res.rounds.map((r, k) => `<tr class="${k === i ? "now" : ""}" ${k > i ? 'style="opacity:.3"' : ""}>
@@ -427,8 +445,11 @@ async function replayFight(a: GnomeView, b: GnomeView, seed: string) {
       <table><tr><th></th><th>${esc(a.name)}</th><th>${esc(b.name)}</th><th>Winner</th></tr>${rows}</table>
       ${done ? `<div class="verdict">${verdict}</div>` : ""}`;
   };
-  await dome.playFight(a, b, seed, draw);
-  setTimeout(() => (panel.hidden = true), 4000);
+  const stage = document.querySelector(".stage");
+  stage?.classList.add("fighting");
+  try { await dome.playFight(a, b, seed, draw, sa, sb); } finally { stage?.classList.remove("fighting"); }
+  panel.hidden = false;
+  setTimeout(() => (panel.hidden = true), 6000);
 }
 
 // ------------------------------------------------------------------ breeding
@@ -579,7 +600,7 @@ document.addEventListener("click", async (e) => {
     if (!c || state.busy) return;
     state.busy = true;
     document.getElementById("dome")!.scrollIntoView({ behavior: "smooth", block: "center" });
-    try { await replayFight(byId(c.a), byId(c.b), c.seed); } finally { state.busy = false; }
+    try { await replayFight(byId(c.a), byId(c.b), c.seed, c.statsA ?? ZERO, c.statsB ?? ZERO); } finally { state.busy = false; }
     return;
   }
   if (d.pick) return togglePick(+d.pick);
