@@ -6,6 +6,7 @@
 //   p/genes seal  the immutable rulebook every gnome is bound by
 import { Spider, coreHue, coreSat } from "./spider";
 import { parseHex, clash as replay, energy, type Result } from "./genes";
+import { fightMoves, MoveName, type Move } from "./moves";
 import type { GnomeView } from "./chain";
 
 interface Egg { id: number; slot: number; hue: number; wobble: number; crack: number }
@@ -22,7 +23,10 @@ export class Dome {
   spiders = new Map<number, Spider>();
   eggs = new Map<number, Egg>();
   floats: Float[] = [];
-  private tweens: { sp: Spider; x0: number; y0: number; x1: number; y1: number; t: number; d: number; ease: (k: number) => number; key?: "strike" }[] = [];
+  private tweens: { sp: Spider; x0: number; y0: number; x1: number; y1: number; t: number; d: number; ease: (k: number) => number; key?: "strike" | "z" | "alpha" }[] = [];
+  private webs: { from: Spider | { x: number; y: number }; fz?: boolean; x: number; y: number; t: number; life: number }[] = [];
+  private shields: { sp: Spider; angle: number; t: number; life: number }[] = [];
+  private swingT: { sp: Spider; ax: number; ay: number; r: number; a0: number; a1: number; t: number; d: number; zPeak: number } | null = null;
   private sparks: { x: number; y: number; vx: number; vy: number; t: number; life: number; hot: boolean }[] = [];
   private shake = 0;
   private impact: { x: number; y: number; t: number } | null = null;
@@ -144,9 +148,151 @@ export class Dome {
     this.tweens.push({ sp, x0: sp.x, y0: sp.y, x1: x, y1: y, t: 0, d: Math.max(1, ms) / 1000, ease });
   }
 
-  private raise(sp: Spider, to: number, ms: number) {
-    this.tweens = this.tweens.filter((w) => !(w.sp === sp && w.key === "strike"));
-    this.tweens.push({ sp, x0: sp.strike, y0: 0, x1: to, y1: 0, t: 0, d: Math.max(1, ms) / 1000, ease: easeOut, key: "strike" });
+  private raise(sp: Spider, to: number, ms: number) { this.prop(sp, "strike", to, ms); }
+
+  private prop(sp: Spider, key: "strike" | "z" | "alpha", to: number, ms: number, ease: (k: number) => number = easeOut) {
+    this.tweens = this.tweens.filter((w) => !(w.sp === sp && w.key === key));
+    this.tweens.push({ sp, x0: sp[key], y0: 0, x1: to, y1: 0, t: 0, d: Math.max(1, ms) / 1000, ease, key });
+  }
+
+  private callout(sp: Spider, text: string, color = "#ffd08a") {
+    this.floats.push({ x: sp.x, y: sp.y + 92 * (sp.scale / 1.4), text, color, t: 1.1, size: 17 });
+  }
+
+  /** one gnome throws its move at the other. landed: it wins the round. */
+  private async attack(att: Spider, def: Spider, move: Move, landed: boolean, shield: boolean, power: number, ring: { x: number; y: number; r: number }) {
+    const s = this.reduced ? 0.4 : 1;
+    const dir = def.x > att.x ? 1 : -1;
+    const contact = { x: def.x - dir * 40 * def.scale, y: def.y };
+    const defend = async () => {
+      if (landed) return;
+      if (shield) {
+        this.shields.push({ sp: def, angle: dir > 0 ? Math.PI : 0, t: 0, life: 0.55 });
+        this.burst(def.x - dir * 34 * def.scale, def.y - 4, 18, power * 0.7);
+        this.callout(def, "shield", "#9ec5ff");
+      } else {
+        const side = def.y > ring.y ? -1 : 1;
+        this.move(def, def.x, def.y + side * 46, 140 * s);
+        this.callout(def, "dodge", "#9ec5ff");
+        await wait(160 * s);
+      }
+    };
+    const hit = (big = 1) => {
+      if (!landed) return;
+      def.hurt = 1;
+      this.burst((att.x + def.x) / 2, (att.y + def.y) / 2 - 6, Math.round(20 + power * 20 * big), power * big);
+    };
+    att.heading = Math.atan2(def.y - att.y, def.x - att.x);
+    switch (move) {
+      case "pounce": {
+        this.raise(att, 1, 200);
+        this.move(att, contact.x + dir * 18, contact.y, 420 * s, (k) => k);
+        this.prop(att, "z", 70, 210 * s, easeOut);
+        await wait(210 * s);
+        if (!landed) defend();
+        this.prop(att, "z", 0, 210 * s, easeIn);
+        await wait(215 * s);
+        hit(1.2);
+        break;
+      }
+      case "slam": {
+        this.move(att, att.x - dir * 30, att.y, 260 * s);
+        await wait(270 * s);
+        this.move(att, contact.x, contact.y, 220 * s, easeIn);
+        await wait(140 * s);
+        await defend();
+        await wait(80 * s);
+        hit(1.5);
+        if (landed) this.shake = Math.max(this.shake, 14);
+        break;
+      }
+      case "warp": {
+        // a web shot behind the rival, a flicker, and the attacker is there
+        const behind = { x: def.x + dir * 78 * def.scale, y: def.y + (att.y < def.y ? -10 : 10) };
+        this.webs.push({ from: att, x: behind.x, y: behind.y, t: 0, life: 0.35 });
+        await wait(160 * s);
+        this.shimmer(att.x, att.y);
+        this.prop(att, "alpha", 0, 90);
+        await wait(110 * s);
+        att.x = behind.x; att.y = behind.y;
+        att.heading = Math.atan2(def.y - att.y, def.x - att.x);
+        this.shimmer(att.x, att.y);
+        this.prop(att, "alpha", 1, 120);
+        await wait(120 * s);
+        if (!landed) {
+          // the rival turns in time
+          def.heading = Math.atan2(att.y - def.y, att.x - def.x);
+          await defend();
+        }
+        att.lunge = 26; this.raise(att, 1, 80);
+        await wait(90 * s);
+        hit(1.2);
+        if (landed) def.heading += dir * 0.6;
+        break;
+      }
+      case "swing": {
+        // shoot a web to the top of the dome and swing through like a pendulum
+        const ax = (att.x + def.x) / 2, ay = ring.y - ring.r * 1.55;
+        const r = Math.hypot(att.x - ax, att.y - ay);
+        const a0 = Math.atan2(att.y - ay, att.x - ax);
+        const through = { x: def.x + dir * 60, y: def.y };
+        const a1 = Math.atan2(through.y - ay, through.x - ax);
+        this.webs.push({ from: att, x: ax, y: ay, t: 0, life: 1.0, fz: true });
+        await wait(120 * s);
+        this.raise(att, 1, 200);
+        this.swingT = { sp: att, ax, ay, r, a0, a1, t: 0, d: 0.62 * s, zPeak: 58 };
+        await wait(330 * s);
+        if (!landed) await defend();
+        hit(1.3);
+        await wait(300 * s);
+        this.swingT = null;
+        att.z = 0;
+        break;
+      }
+      case "sweep": {
+        this.move(att, contact.x + dir * 6, contact.y + 8, 200 * s, easeIn);
+        this.raise(att, 0.4, 120);
+        await wait(140 * s);
+        await defend();
+        await wait(60 * s);
+        hit(1);
+        if (landed) { def.heading += dir * 0.9; this.prop(def, "z", 18, 120); await wait(130 * s); this.prop(def, "z", 0, 160, easeIn); }
+        break;
+      }
+      case "rage": {
+        att.aura = 1;
+        for (let j = 0; j < 3; j++) {
+          this.move(att, contact.x, contact.y, 110 * s, easeIn);
+          att.lunge = 18; this.raise(att, 1, 60);
+          await wait(120 * s);
+          if (j === 0) await defend();
+          if (landed) { def.hurt = 1; this.burst(contact.x + dir * 20, contact.y - 4, 12, power * 0.8); }
+          att.aura = 1;
+          this.move(att, contact.x - dir * 26, contact.y, 90 * s);
+          await wait(95 * s);
+        }
+        hit(1);
+        break;
+      }
+      default: {
+        this.raise(att, 0.6, 200);
+        this.move(att, att.x - dir * 22, att.y, 220 * s);
+        await wait(230 * s);
+        this.raise(att, 1, 150);
+        this.move(att, contact.x, contact.y, 160 * s, easeIn);
+        await wait(130 * s);
+        await defend();
+        await wait(40 * s);
+        hit(1);
+      }
+    }
+  }
+
+  private shimmer(x: number, y: number) {
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 120;
+      this.sparks.push({ x: x + Math.cos(a) * 20, y: y + Math.sin(a) * 12, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6, t: 0, life: 0.35 + Math.random() * 0.3, hot: true });
+    }
   }
 
   private burst(x: number, y: number, n: number, power: number) {
@@ -188,51 +334,41 @@ export class Dome {
     const homeA = { x: sa.x, y: sa.y }, homeB = { x: sb.x, y: sb.y };
     const reachA = 40 * sa.scale, reachB = 40 * sb.scale;
     const slow = this.reduced ? 0.4 : 1;
+    const moves = fightMoves(parseHex(a.genome), parseHex(b.genome), seed, res);
     for (let i = 0; i < res.rounds.length; i++) {
       const rd = res.rounds[i];
       const last = i === res.rounds.length - 1 || (i >= 2 && (rd.winner === 1 ? res.rounds.slice(0, i + 1).filter((r) => r.winner === 1).length : res.rounds.slice(0, i + 1).filter((r) => r.winner === 2).length) >= 3);
       onRound(i, res);
-      this.floats.push({ x: ring.x, y: ring.y - ring.r * 0.95, text: `Round ${i + 1}`, color: "rgba(244,242,238,0.8)", t: 1.3, size: 16 });
-      this.floats.push({ x: homeA.x, y: homeA.y - 96, text: String(rd.bidA), color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.55)", t: 1.4, size: 20 });
-      this.floats.push({ x: homeB.x, y: homeB.y - 96, text: String(rd.bidB), color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.55)", t: 1.4, size: 20 });
-      // wind up: both rear back and lift their front legs
-      this.move(sa, homeA.x - 22, homeA.y, 260 * slow);
-      this.move(sb, homeB.x + 22, homeB.y, 260 * slow);
-      this.raise(sa, 0.6, 260 * slow); this.raise(sb, 0.6, 260 * slow);
-      await wait(300 * slow);
-      // charge into each other; harder bids hit harder
+      this.floats.push({ x: ring.x, y: ring.y - ring.r * 1.35, text: `Round ${i + 1}`, color: "rgba(244,242,238,0.8)", t: 1.3, size: 16 });
+      this.floats.push({ x: homeA.x, y: homeA.y - 104, text: `bid ${rd.bidA}`, color: rd.winner === 1 ? "#ff9f2e" : "rgba(244,242,238,0.55)", t: 1.4, size: 20 });
+      this.floats.push({ x: homeB.x, y: homeB.y - 104, text: `bid ${rd.bidB}`, color: rd.winner === 2 ? "#ff9f2e" : "rgba(244,242,238,0.55)", t: 1.4, size: 20 });
       const power = Math.min(1.6, 0.45 + (rd.bidA + rd.bidB) / 60);
-      this.move(sa, ring.x - reachA, ring.y, 170 * slow, easeIn);
-      this.move(sb, ring.x + reachB, ring.y, 170 * slow, easeIn);
-      this.raise(sa, 1, 170 * slow); this.raise(sb, 1, 170 * slow);
-      await wait(175 * slow);
-      this.burst(ring.x, ring.y - 6, Math.round(14 + power * 18), power);
-      sa.hurt = sb.hurt = 0.5;
-      // a quick exchange of stabs at close range
-      const jabs = 2 + (rd.bidA + rd.bidB > 40 ? 1 : 0);
-      for (let j = 0; j < jabs; j++) {
-        const who = j % 2 === 0 ? sa : sb, other = who === sa ? sb : sa;
-        who.lunge = 16; this.raise(who, 1, 60);
-        await wait(110 * slow);
-        other.hurt = Math.max(other.hurt, 0.55);
-        this.burst(ring.x + (who === sa ? 8 : -8), ring.y - 4, 8, power * 0.6);
-        await wait(90 * slow);
-      }
-      // the higher bid shoves through, the loser is thrown back
+      const mv = moves[i];
       const winSp = rd.winner === 1 ? sa : rd.winner === 2 ? sb : null;
       const loseSp = rd.winner === 1 ? sb : rd.winner === 2 ? sa : null;
       if (winSp && loseSp) {
+        const wMove = winSp === sa ? mv.a : mv.b, lMove = winSp === sa ? mv.b : mv.a;
+        const wMirror = winSp === sa ? mv.mirrorA : mv.mirrorB, lMirror = winSp === sa ? mv.mirrorB : mv.mirrorA;
+        const shield = winSp === sa ? mv.shieldA : mv.shieldB;
+        // the round's loser goes first and gets stopped
+        this.callout(loseSp, (lMirror ? "mirror: " : "") + MoveName[lMove]);
+        await this.attack(loseSp, winSp, lMove, false, shield, power, ring);
+        await wait(160 * slow);
+        // the higher bid answers, and it lands
+        this.callout(winSp, (wMirror ? "mirror: " : "") + MoveName[wMove], "#ff9f2e");
+        await this.attack(winSp, loseSp, wMove, true, false, power, ring);
         const dir = loseSp === sa ? -1 : 1;
         const home = loseSp === sa ? homeA : homeB;
-        winSp.lunge = 26;
-        this.move(winSp, ring.x + dir * 10, ring.y, 160 * slow);
-        this.burst(ring.x + dir * 30, ring.y - 8, Math.round(22 + power * 22), power * 1.25);
         loseSp.hurt = 1;
         this.raise(loseSp, 0, 120);
-        this.move(loseSp, home.x + dir * (last ? 70 : 34), home.y + (last ? 10 : 0), (last ? 520 : 380) * slow, easeOutBack);
-        this.floats.push({ x: home.x, y: home.y - 40, text: rd.byLegs ? "tie, more legs wins" : "hit", color: rd.byLegs ? "#f4f2ee" : "#ff6b6b", t: 0.9, size: 14 });
+        this.move(loseSp, home.x + dir * (last ? 70 : 30), home.y + (last ? 10 : 0), (last ? 520 : 380) * slow, easeOutBack);
+        if (rd.byLegs) this.floats.push({ x: ring.x, y: ring.y + ring.r * 0.75, text: "tie, more legs wins", color: "#f4f2ee", t: 1.4 });
       } else {
-        this.burst(ring.x, ring.y, 20, power);
+        this.callout(sa, MoveName[mv.a]); this.callout(sb, MoveName[mv.b]);
+        this.move(sa, ring.x - reachA, ring.y, 170 * slow, easeIn);
+        this.move(sb, ring.x + reachB, ring.y, 170 * slow, easeIn);
+        await wait(175 * slow);
+        this.burst(ring.x, ring.y, 24, power);
         this.move(sa, homeA.x - 20, homeA.y, 320 * slow, easeOutBack);
         this.move(sb, homeB.x + 20, homeB.y, 320 * slow, easeOutBack);
       }
@@ -241,9 +377,12 @@ export class Dome {
       if (last) break;
       // reset to the marks
       this.raise(sa, 0.15, 300); this.raise(sb, 0.15, 300);
+      sa.z = sb.z = 0; sa.alpha = sb.alpha = 1;
       this.move(sa, homeA.x, homeA.y, 420 * slow);
       this.move(sb, homeB.x, homeB.y, 420 * slow);
-      await wait(520 * slow);
+      await wait(440 * slow);
+      sa.heading = 0; sb.heading = Math.PI;
+      await wait(100 * slow);
     }
     this.raise(sa, 0, 300); this.raise(sb, 0, 300);
     onRound(res.rounds.length, res);
@@ -284,10 +423,23 @@ export class Dome {
     for (const w of this.tweens) {
       w.t = Math.min(w.d, w.t + dt);
       const k = w.ease(w.t / w.d);
-      if (w.key === "strike") w.sp.strike = w.x0 + (w.x1 - w.x0) * k;
+      if (w.key) w.sp[w.key] = w.x0 + (w.x1 - w.x0) * k;
       else { w.sp.x = w.x0 + (w.x1 - w.x0) * k; w.sp.y = w.y0 + (w.y1 - w.y0) * k; }
     }
     this.tweens = this.tweens.filter((w) => w.t < w.d);
+    if (this.swingT) {
+      const sw = this.swingT;
+      sw.t = Math.min(sw.d, sw.t + dt);
+      const k = sw.t / sw.d, e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      let da = sw.a1 - sw.a0;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      const a = sw.a0 + da * e;
+      // the arc is drawn in the floor plane but pulled toward the ring so it stays low and readable
+      sw.sp.x = sw.ax + Math.cos(a) * sw.r;
+      sw.sp.y = sw.ay + Math.sin(a) * sw.r * 0.55 + sw.r * 0.45 * Math.sin(sw.a0);
+      sw.sp.z = Math.sin(Math.PI * k) * sw.zPeak;
+    }
     ctx.save();
     if (this.shake > 0.2) ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     this.shake *= Math.pow(0.0005, dt);
@@ -329,6 +481,7 @@ export class Dome {
     list.sort((p, q) => p.y - q.y).forEach((sp) => sp.draw(ctx));
     this.drawTags();
     if (this.rings && this.fighting) this.drawRings();
+    this.drawWebs(dt);
     this.drawSparks(dt);
     ctx.restore();
     this.drawMotes(dt);
@@ -549,8 +702,46 @@ export class Dome {
       ctx.shadowColor = ctx.fillStyle as string; ctx.shadowBlur = 10;
       if (k > 0) { roundRect(ctx, x, y, Math.max(6, w * k), 6, 3); ctx.fill(); }
       ctx.shadowBlur = 0;
-      ctx.font = '500 11px "Geist Mono", monospace'; ctx.textAlign = "center"; ctx.fillStyle = "rgba(244,242,238,0.7)";
-      ctx.fillText(`${Math.max(0, val)} energy`, sp.x, y + 20);
+      ctx.restore();
+    }
+  }
+
+  private drawWebs(dt: number) {
+    const ctx = this.ctx;
+    this.webs = this.webs.filter((w) => (w.t += dt) < w.life);
+    for (const w of this.webs) {
+      const k = 1 - w.t / w.life;
+      const fx = w.from.x, fy = w.from.y - (w.from instanceof Spider ? w.from.z : 0);
+      const shoot = Math.min(1, w.t / 0.12);
+      const tx = fx + (w.x - fx) * shoot, ty = fy + (w.y - fy) * shoot;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = `rgba(230,240,255,${0.85 * k})`;
+      ctx.shadowColor = "rgba(180,210,255,0.9)"; ctx.shadowBlur = 8;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(fx, fy);
+      ctx.quadraticCurveTo((fx + tx) / 2, (fy + ty) / 2 + 10 * (1 - shoot), tx, ty); ctx.stroke();
+      ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.moveTo(fx + 3, fy + 2); ctx.lineTo(tx + 2, ty + 3); ctx.stroke();
+      if (shoot >= 1) { ctx.fillStyle = `rgba(230,240,255,${k})`; ctx.beginPath(); ctx.arc(w.x, w.y, 3, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+    this.shields = this.shields.filter((sh) => (sh.t += dt) < sh.life);
+    for (const sh of this.shields) {
+      const k = 1 - sh.t / sh.life, sp = sh.sp, r = 62 * sp.scale;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(sp.x, sp.y - sp.z);
+      ctx.strokeStyle = `rgba(158,197,255,${0.9 * k})`; ctx.shadowColor = "rgba(158,197,255,1)"; ctx.shadowBlur = 14;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, r, sh.angle - 1.0, sh.angle + 1.0); ctx.stroke();
+      ctx.lineWidth = 1;
+      for (let i = -3; i <= 3; i++) {
+        const a = sh.angle + i * 0.3;
+        ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 0.82, Math.sin(a) * r * 0.82); ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); ctx.stroke();
+      }
+      ctx.fillStyle = `rgba(158,197,255,${0.12 * k})`;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, sh.angle - 1.0, sh.angle + 1.0); ctx.closePath(); ctx.fill();
       ctx.restore();
     }
   }

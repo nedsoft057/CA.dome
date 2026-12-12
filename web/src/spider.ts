@@ -94,6 +94,10 @@ export class Spider {
   strike = 0;
   /** 0..1, white-hot flash when hit */
   hurt = 0;
+  /** height above the floor, for jumps and web swings */
+  z = 0;
+  /** 0..1 red grit aura */
+  aura = 0;
   selected = false;
   alpha = 1;
   glow = 1;
@@ -177,6 +181,7 @@ export class Spider {
     if (this.poseT > 0) this.poseT = Math.max(0, this.poseT - dt);
     this.lunge *= Math.pow(0.02, dt);
     this.hurt *= Math.pow(0.004, dt);
+    this.aura *= Math.pow(0.25, dt);
     this.glow = 0.82 + Math.sin(time * 0.003 + this.wanderPhase) * 0.18;
     this.stepLegs(dt);
   }
@@ -225,12 +230,27 @@ export class Spider {
     ctx.fillRect(core.x - 70 * k, core.y - 70 * k, 140 * k, 140 * k);
 
     // contact shadow
-    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    const zs = 1 / (1 + this.z / 90);
+    ctx.fillStyle = `rgba(0,0,0,${0.55 * zs})`;
     ctx.beginPath();
-    ctx.ellipse(this.x + 3, this.y + 6, 44 * k, 22 * k, this.heading, 0, Math.PI * 2);
+    ctx.ellipse(this.x + 3, this.y + 6, 44 * k * zs, 22 * k * zs, this.heading, 0, Math.PI * 2);
     ctx.fill();
+    if (this.z > 0.5) {
+      // airborne: lift and grow a little, as if closer to the eye
+      const g = 1 + this.z / 320;
+      ctx.translate(this.x, this.y - this.z);
+      ctx.scale(g, g);
+      ctx.translate(-this.x, -this.y);
+    }
+    if (this.aura > 0.02) {
+      const ag = ctx.createRadialGradient(this.x, this.y, 10 * k, this.x, this.y, 80 * k);
+      ag.addColorStop(0, `rgba(255,70,50,${0.45 * this.aura})`);
+      ag.addColorStop(1, "rgba(255,70,50,0)");
+      ctx.fillStyle = ag;
+      ctx.beginPath(); ctx.arc(this.x, this.y, 80 * k, 0, Math.PI * 2); ctx.fill();
+    }
 
-    const flip = this.pose === "flip" ? Math.min(1, this.poseT * 2) : 0;
+    const flip = this.pose === "flip" ? Math.min(1, this.poseT * 2) : Math.min(0.55, this.z / 60);
     for (const leg of this.legs) this.drawLeg(ctx, leg, flip);
 
     // body sprite
