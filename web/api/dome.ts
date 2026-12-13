@@ -105,6 +105,8 @@ async function fromGnoweb() {
   };
 }
 
+import { SNAPSHOT } from "./_snapshot";
+
 export default async function handler(_req: any, res: any) {
   if (!ARENA) return res.status(500).json({ error: "VITE_ARENA is not set" });
   let data: any;
@@ -114,8 +116,9 @@ export default async function handler(_req: any, res: any) {
     try {
       data = await fromGnoweb();
     } catch (webErr) {
-      res.setHeader("Cache-Control", "no-store");
-      return res.status(503).json({ error: "Gno.land is not answering right now", rpc: String(rpcErr), gnoweb: String(webErr) });
+      // Onyx is fully down: show the last state read from the chain, labelled as such
+      res.setHeader("Cache-Control", "public, s-maxage=30");
+      return res.status(200).json({ ...SNAPSHOT, at: Date.now(), offline: { rpc: String(rpcErr), gnoweb: String(webErr) } });
     }
   }
   data.at = Date.now();

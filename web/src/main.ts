@@ -21,7 +21,7 @@ const state = {
   filter: "all",
   attacker: -1, // set when choosing a rival
   busy: false,
-  source: "rpc" as "rpc" | "gnoweb",
+  source: "rpc" as "rpc" | "gnoweb" | "snapshot",
 };
 let sim: SimArena | null = null;
 
@@ -128,7 +128,9 @@ function render() {
   const mode = $("#mode");
   mode.className = `mode ${state.mode}`;
   mode.innerHTML = state.mode === "live"
-    ? state.source === "gnoweb"
+    ? state.source === "snapshot"
+      ? `<i></i>Onyx is down right now. Showing the dome as last read from ${esc(chain.CONFIG.chainId)} on 12 Dec`
+      : state.source === "gnoweb"
       ? `<i></i>Live on ${esc(chain.CONFIG.chainId)}, read through gnoweb while the public RPC is down`
       : `<i></i>Live on ${esc(chain.CONFIG.chainId)}`
     : `<i></i>Preview dome, chain rules running in your browser`;

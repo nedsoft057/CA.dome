@@ -109,7 +109,7 @@ export async function loadGnomes(): Promise<GnomeView[]> {
   return out;
 }
 
-export interface DomeSnapshot { source: "rpc" | "gnoweb"; at: number; stats: Stats; gnomes: GnomeView[]; clashes: ClashView[] }
+export interface DomeSnapshot { source: "rpc" | "gnoweb" | "snapshot"; readAt?: string; at: number; stats: Stats; gnomes: GnomeView[]; clashes: ClashView[] }
 
 /**
  * The whole dome in one read. On the deployed site this goes through
