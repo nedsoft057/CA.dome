@@ -105,7 +105,7 @@ async function fromGnoweb() {
   };
 }
 
-import { SNAPSHOT } from "./_snapshot";
+import { SNAPSHOT } from "./_snapshot.js";
 
 export default async function handler(_req: any, res: any) {
   if (!ARENA) return res.status(500).json({ error: "VITE_ARENA is not set" });
