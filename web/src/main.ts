@@ -129,7 +129,7 @@ function render() {
   mode.className = `mode ${state.mode}`;
   mode.innerHTML = state.mode === "live"
     ? state.source === "snapshot"
-      ? `<i></i>Onyx is down right now. Showing the dome as last read from ${esc(chain.CONFIG.chainId)} on 12 Dec`
+      ? `<i></i>Onyx is down right now. Showing the dome as last read from ${esc(chain.CONFIG.chainId)} on 14 Dec`
       : state.source === "gnoweb"
       ? `<i></i>Live on ${esc(chain.CONFIG.chainId)}, read through gnoweb while the public RPC is down`
       : `<i></i>Live on ${esc(chain.CONFIG.chainId)}`

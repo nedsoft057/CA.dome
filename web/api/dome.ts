@@ -8,7 +8,7 @@
 
 const RPC = process.env.VITE_RPC || "https://rpc.latest.testnets.gno.land";
 const GNOWEB = process.env.VITE_GNOWEB || "https://onyx.testnets.gno.land";
-const ARENA = process.env.VITE_ARENA || "gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome";
+const ARENA = process.env.VITE_ARENA || "gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3";
 const GENES = ["hue", "legs", "size", "aggro", "guard", "mimic", "chaos", "grit"];
 
 async function timed(url: string, init: RequestInit = {}, ms = 4500) {

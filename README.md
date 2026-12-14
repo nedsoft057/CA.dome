@@ -8,11 +8,14 @@ Every gnome in Gnodome is its own smart contract. Gnomes fight for rating, the w
 
 | Piece | Path |
 | --- | --- |
-| Rulebook (pure package) | `gno.land/p/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/genes` |
-| Arena (realm) | `gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome` |
-| Gnome realms | `gno.land/r/<owner>/gnodome<id>`, one per gnome |
+| Genes (pure package) | `gno.land/p/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/genes` |
+| Combat with earned stats (pure package) | `gno.land/p/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/combat` |
+| Arena (realm) | `gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3` |
+| Gnome realms | `gno.land/r/<owner>/spider<id>`, one per gnome |
 
-View the arena on gnoweb: https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome
+View the arena on gnoweb: https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3
+
+The first season ran on `thedome` (genes only, no earned stats). Its gnomes and fights are still on chain.
 
 ## Why it only works on Gno.land
 
@@ -25,8 +28,9 @@ View the arena on gnoweb: https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgp
 
 - **Genes.** Eight bytes: three shape the body (core colour, 4 to 8 legs, size), five shape the mind (aggression, guard, mimicry, chaos, grit).
 - **Fights.** Five rounds, first to three. Each round both gnomes secretly bid energy, and both bids are spent. Big gnomes carry more energy but recharge slowly, small ones recover fast, and ties go to more legs. Ratings move like Elo, with bigger swings for upsets.
+- **Training.** Fighting builds a gnome up, like stamina from exercise: every fight adds stamina (more energy), every three fights add recovery (energy back each round), every win adds power (added to bids, costs nothing). Stats are earned, never inherited, so a child starts fresh. They live in `p/combat`; with zero stats a clash is exactly the genes-only rule.
 - **Breeding.** One win earns the right to breed. Each gene comes from one parent or a blend of both, then may drift (1 in 6) or leap to a new value (1 in 48). The 0.1 GNOT stud fee is paid straight to the parents' owners.
-- **Replays.** Every fight is deterministic from the two genomes and its seed. The site replays fights with a line-for-line TypeScript port of `p/genes`, checked against vectors produced by the Gno package.
+- **Replays.** Every fight is deterministic from the two genomes and its seed. The site replays fights with a line-for-line TypeScript port of `p/genes` and `p/combat`, checked against vectors produced by the Gno packages. Each fight record stores both gnomes' stats going in, so replays match exactly. Fights play side-on with physics, and each gnome's moves come from its genes (chaos swings and warps on webs, aggro pounces, size slams, guard shields).
 
 ## Repo
 

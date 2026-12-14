@@ -329,7 +329,7 @@ func newTicket(name string, g genes.Genome, gen, a, b int, owner address) *Gnome
 }
 
 func pathFor(owner address, id int) string {
-	return runtime.ChainDomain() + "/r/" + owner.String() + "/gnome" + strconv.Itoa(id)
+	return runtime.ChainDomain() + "/r/" + owner.String() + "/spider" + strconv.Itoa(id)
 }
 
 func mustGnome(id int) *Gnome {
