@@ -2,6 +2,7 @@
 // Run: npm test
 import { readFileSync } from "node:fs";
 import { breed, clash, hex, parseHex, random } from "./genes.ts";
+import { clashWith, statsFor } from "./combat.ts";
 
 const lines = readFileSync(new URL("./vectors.txt", import.meta.url), "utf8").trim().split("\n");
 let fails = 0;
@@ -20,5 +21,14 @@ for (let i = 0; i < lines.length; i++) {
     if (got !== p.slice(4).join(" ")) { console.log("clash mismatch\n want", p.slice(4).join(" "), "\n got ", got); fails++; }
   }
 }
-console.log(fails === 0 ? `all ${lines.length} vectors match the chain` : `${fails} mismatches`);
+// p/combat: fights with earned stats
+const combat = readFileSync(new URL("./combat_vectors.txt", import.meta.url), "utf8").trim().split("\n");
+for (const line of combat) {
+  const [, a, b, s1, s2, seed, w, ...rounds] = line.split(" ");
+  const [fa, wa] = s1.split(",").map(Number), [fb, wb] = s2.split(",").map(Number);
+  const r = clashWith(parseHex(a), parseHex(b), statsFor(fa, wa), statsFor(fb, wb), seed);
+  const got = [String(r.winner), ...r.rounds.map((x) => `${x.bidA}/${x.bidB}/${x.energyA}/${x.energyB}/${x.winner}`)].join(" ");
+  if (got !== [w, ...rounds].join(" ")) { console.log("combat mismatch\n want", [w, ...rounds].join(" "), "\n got ", got); fails++; }
+}
+console.log(fails === 0 ? `all ${lines.length + combat.length} vectors match the chain (${lines.length} genes, ${combat.length} combat)` : `${fails} mismatches`);
 process.exit(fails ? 1 : 0);

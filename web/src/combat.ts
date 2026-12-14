@@ -1,6 +1,6 @@
 // Line-for-line port of p/combat: genes plus what a gnome earned by fighting.
 // With zero stats this is exactly clash() from genes.ts.
-import { type Genome, type Result, type Round, Rand, hex, energy, regen, legs, AGGRO, GUARD, GRIT, MIMIC, CHAOS, Rounds, ToWin } from "./genes";
+import { type Genome, type Result, type Round, Rand, hex, energy, regen, legs, AGGRO, GUARD, GRIT, MIMIC, CHAOS, Rounds, ToWin } from "./genes.ts";
 
 export interface Stats { stamina: number; recovery: number; power: number }
 export const ZERO: Stats = { stamina: 0, recovery: 0, power: 0 };
