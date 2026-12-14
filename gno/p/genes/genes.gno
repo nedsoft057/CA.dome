@@ -1,4 +1,4 @@
-// Package genes is the rulebook of Gnodome.
+// Package genes is the rulebook of CA.dome.
 //
 // It is a pure package, so once it is on chain nobody can change it: not the
 // arena, not a breeder, not the author. Every gnome is judged by the same

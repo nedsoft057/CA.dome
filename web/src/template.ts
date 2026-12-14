@@ -3,7 +3,7 @@
 
 export function gnomeFiles(id: number, path: string, arena: string) {
   const pkg = path.split("/").pop()!;
-  const body = `// Gnome realm for Gnodome. One of these is deployed for every gnome.
+  const body = `// Gnome realm for CA.dome. One of these is deployed for every gnome.
 //
 // It does three things:
 //   - on deploy, it claims its birth ticket from the arena (only this exact

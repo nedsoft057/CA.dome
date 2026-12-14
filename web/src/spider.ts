@@ -1,4 +1,4 @@
-// A gnome, drawn as the Gnodome machine: a rendered body sprite with legs that
+// A gnome, drawn as the CA.dome machine: a rendered body sprite with legs that
 // actually walk (foot planting + 2-bone IK). The genome decides everything you
 // see: how many of the 8 sockets carry a leg, body size, gait, and the colour
 // of the core glowing inside the glass.

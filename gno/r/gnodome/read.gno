@@ -193,7 +193,7 @@ func Render(path string) string {
 
 func renderHome() string {
 	var sb strings.Builder
-	sb.WriteString("# Gnodome\n\n")
+	sb.WriteString("# CA.dome\n\n")
 	sb.WriteString("Contracts that breed. Every gnome below is its own realm. They fight, the winners breed, and the rules live in an immutable package nobody can change.\n\n")
 	sb.WriteString("**" + strconv.Itoa(nGnomes) + "** gnomes · **" + strconv.Itoa(clashSeq) + "** clashes\n\n")
 	sb.WriteString("| # | Gnome | Temper | Gen | Rating | W-L-D | Kids | Status |\n|---|---|---|---|---|---|---|---|\n")

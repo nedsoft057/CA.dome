@@ -152,7 +152,7 @@ export async function connect(): Promise<string> {
   if (!window.adena) {
     throw new Error(isPhone() ? "PHONE" : "Install the Adena extension from adena.app, then reload this page.");
   }
-  await withTimeout(window.adena.AddEstablish("Gnodome"), 60_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
+  await withTimeout(window.adena.AddEstablish("CA.dome"), 60_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
   const acc = await withTimeout<any>(window.adena.GetAccount(), 20_000, "Adena didn't answer. Open the extension, unlock it, and try again.");
   if (acc.status !== "success") throw new Error(acc.message || "Could not read your Adena account");
   try {

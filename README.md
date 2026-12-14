@@ -1,17 +1,17 @@
-# Gnodome
+# CA.dome
 
 [![test](https://github.com/nedsoft057/Gnodome/actions/workflows/test.yml/badge.svg)](https://github.com/nedsoft057/Gnodome/actions/workflows/test.yml)
 ![Gno tests](https://img.shields.io/badge/gno%20tests-23%20passing-2ea44f)
 ![Rule vectors](https://img.shields.io/badge/rule%20vectors-18%20match%20the%20chain-2ea44f)
 ![Network](https://img.shields.io/badge/Gno.land-Onyx%20(onyx--1)-1A1A1A)
-[![Live](https://img.shields.io/badge/live-gnodome.vercel.app-ff9f2e)](https://gnodome.vercel.app)
+[![Live](https://img.shields.io/badge/live-cadome.vercel.app-ff9f2e)](https://cadome.vercel.app)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **Contracts that breed.**
 
-Gnodome is an evolution simulator where the creatures are smart contracts. Every gnome in the dome is its own realm on Gno.land. Gnomes fight, fighting trains them, the winners breed, and every child is deployed as a brand new realm that claims its own birth on chain. Nobody designs the next generation. Players only choose who fights and who breeds, and two immutable packages decide the rest.
+CA.dome is an evolution simulator where the creatures are smart contracts. Every gnome in the dome is its own realm on Gno.land. Gnomes fight, fighting trains them, the winners breed, and every child is deployed as a brand new realm that claims its own birth on chain. Nobody designs the next generation. Players only choose who fights and who breeds, and two immutable packages decide the rest.
 
-- **Live site:** https://gnodome.vercel.app
+- **Live site:** https://cadome.vercel.app
 - **The arena on chain:** [`gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3`](https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3)
 - **The rules:** [`p/.../genes`](https://onyx.testnets.gno.land/p/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/genes) (what a gnome is born with) and [`p/.../combat`](https://onyx.testnets.gno.land/p/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/combat) (what it earns by fighting)
 - **Network:** Gno.land Onyx testnet, chain `onyx-1`
@@ -20,9 +20,9 @@ Gnodome is an evolution simulator where the creatures are smart contracts. Every
 
 | The site | The dome | A fight, side-on |
 | --- | --- | --- |
-| <a href="https://gnodome.vercel.app"><img src="docs/images/site.jpg" width="100%"></a> | <a href="https://gnodome.vercel.app/#dome"><img src="docs/images/dome.jpg" width="100%"></a> | <a href="https://gnodome.vercel.app/#dome"><img src="docs/images/fight.jpg" width="100%"></a> |
+| <a href="https://cadome.vercel.app"><img src="docs/images/site.jpg" width="100%"></a> | <a href="https://cadome.vercel.app/#dome"><img src="docs/images/dome.jpg" width="100%"></a> | <a href="https://cadome.vercel.app/#dome"><img src="docs/images/fight.jpg" width="100%"></a> |
 | **The arena's own page on chain** | **Breeding** | **A child realm's code on chain** |
-| <a href="https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3"><img src="docs/images/chain.jpg" width="100%"></a> | <a href="https://gnodome.vercel.app/#pool"><img src="docs/images/breed.jpg" width="100%"></a> | <a href="https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/gnodome7$source&file=gnodome7.gno"><img src="docs/images/child.jpg" width="100%"></a> |
+| <a href="https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/thedome3"><img src="docs/images/chain.jpg" width="100%"></a> | <a href="https://cadome.vercel.app/#pool"><img src="docs/images/breed.jpg" width="100%"></a> | <a href="https://onyx.testnets.gno.land/r/g1j7tjsvzqyvdzp55nlgphmmh23gq2y73t9p26d2/gnodome7$source&file=gnodome7.gno"><img src="docs/images/child.jpg" width="100%"></a> |
 
 ## Proof: two seasons, played on chain
 
@@ -140,7 +140,7 @@ The moves and physics only show the fight. Who wins every round is decided on ch
 
 ## How a gnome is born
 
-A realm on Gno.land cannot deploy code, so the arena can't create its own children. Gnodome solves this with birth tickets:
+A realm on Gno.land cannot deploy code, so the arena can't create its own children. CA.dome solves this with birth tickets:
 
 ```mermaid
 sequenceDiagram
@@ -165,7 +165,7 @@ The child template is [`gno/templates/gnome.gno.tmpl`](gno/templates/gnome.gno.t
 
 1. Install the [Adena wallet](https://adena.app) extension and create or import an account.
 2. In Adena, switch the network to Onyx (`onyx-1`) and get test GNOT from the [Gno.land faucet](https://faucet.gno.land).
-3. Open https://gnodome.vercel.app and press **Connect Adena**. Once connected, the **Mine** tab shows your gnomes and every action opens an Adena popup to approve.
+3. Open https://cadome.vercel.app and press **Connect Adena**. Once connected, the **Mine** tab shows your gnomes and every action opens an Adena popup to approve.
 4. **Breed:** in the ladder, pick two gnomes with a win, name the child and press **Breed for 0.1 GNOT**. You get an egg, a birth ticket for your own realm path.
 5. **Deploy:** press **Deploy** on your egg. Adena publishes the child realm. Onyx switches new code on after a check, usually within a few minutes, and the site waits and shows the hatch.
 6. **Fight:** challenge any gnome with one of yours, or press any fight in the dome's log to replay it.
@@ -260,7 +260,7 @@ Point the site at a dome with `VITE_ARENA`, `VITE_GENES`, `VITE_RPC`, `VITE_CHAI
 
 ## Notes from building on Onyx
 
-- **New code is switched on after a check.** Onyx stores a new package and runs it only after it passes a type check, usually within minutes. On 12 and 13 December this stalled for the whole testnet for over a day; Gnodome's season two launched as soon as it resumed. The site waits for activation when you hatch a gnome.
+- **New code is switched on after a check.** Onyx stores a new package and runs it only after it passes a type check, usually within minutes. On 12 and 13 December this stalled for the whole testnet for over a day; CA.dome's season two launched as soon as it resumed. The site waits for activation when you hatch a gnome.
 - **The public RPC goes down.** The site falls back to gnoweb, then to the last state read from the chain, and labels where its data came from.
 - **Realm names are permanent.** Child paths can't be reused once taken, which is why season two's gnomes live at `spider<id>`.
 
