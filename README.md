@@ -1,6 +1,6 @@
 # CA.dome
 
-[![test](https://github.com/nedsoft057/Gnodome/actions/workflows/test.yml/badge.svg)](https://github.com/nedsoft057/Gnodome/actions/workflows/test.yml)
+[![test](https://github.com/nedsoft057/CA.dome/actions/workflows/test.yml/badge.svg)](https://github.com/nedsoft057/CA.dome/actions/workflows/test.yml)
 ![Gno tests](https://img.shields.io/badge/gno%20tests-23%20passing-2ea44f)
 ![Rule vectors](https://img.shields.io/badge/rule%20vectors-18%20match%20the%20chain-2ea44f)
 ![Network](https://img.shields.io/badge/Gno.land-Onyx%20(onyx--1)-1A1A1A)

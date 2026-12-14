@@ -103,7 +103,7 @@ async function boot() {
   // Local development without an arena configured: a clearly labelled preview.
   state.mode = "sim";
   sim = new SimArena();
-  ($("#link-arena") as HTMLAnchorElement).href = "https://github.com/nedsoft057/Gnodome/tree/main/gno";
+  ($("#link-arena") as HTMLAnchorElement).href = "https://github.com/nedsoft057/CA.dome/tree/main/gno";
   await load();
   setInterval(() => {
     if (state.busy || !sim) return;
